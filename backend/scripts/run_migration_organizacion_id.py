@@ -6,8 +6,10 @@ Ejecutar desde la raíz del repositorio con el venv activado:
 """
 import os
 
-# URI por defecto; alinear con app.py o definir DATABASE_URI en el entorno
-URI = os.environ.get('DATABASE_URI', 'postgresql://postgres:fran0405@localhost/INJUV')
+# URI obligatoria en el entorno (DATABASE_URI); sin valor por defecto para no exponer credenciales
+URI = os.environ.get('DATABASE_URI')
+if not URI:
+    raise SystemExit('Define DATABASE_URI con la cadena de conexión (ej. postgresql://usuario:clave@host/INJUV)')
 
 from sqlalchemy import text, create_engine
 

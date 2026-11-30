@@ -161,8 +161,10 @@ async def save_upload(
             status.HTTP_400_BAD_REQUEST,
             f"Tipo de archivo no permitido. Permitidos: {', '.join(sorted(allowed))}",
         )
-    data = await file.read()
-    if len(data) > max_mb * MB:
+    max_bytes = max_mb * MB
+    # Se lee a lo más max_bytes + 1: nunca se carga en memoria más del límite.
+    data = await file.read(max_bytes + 1)
+    if len(data) > max_bytes:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"El archivo supera el máximo de {max_mb} MB")
     if not data:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El archivo está vacío")

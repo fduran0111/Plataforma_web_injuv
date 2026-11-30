@@ -10,7 +10,7 @@ import { formatBytes, formatDate } from "@/lib/format";
 import type { Documento, Tematica } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
-type Repo = { biblioteca: Documento[]; academia: Documento[] };
+type Repo = { biblioteca: Documento[]; academia: Documento[]; voluntariados: {id: number; titulo: string}[] };
 
 function DocRow({ doc, actions }: { doc: Documento; actions: React.ReactNode }) {
   return (
@@ -38,7 +38,7 @@ export default function AdminRepositorioPage() {
   const toast = useToast();
   const { data, loading, error, reload } = useApi<Repo>("/admin/repositorio");
   const tematicas = useApi<Tematica[]>("/biblioteca/tematicas");
-  const [tab, setTab] = useState<"academia" | "biblioteca">("academia");
+  const [tab, setTab] = useState<"academia" | "biblioteca">("biblioteca");
   const [q, setQ] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [deleting, setDeleting] = useState<Documento | null>(null);
@@ -46,18 +46,19 @@ export default function AdminRepositorioPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [form, setForm] = useState({ seccion: "biblioteca", nombre_archivo: "", descripcion: "", autor: "", tematica_id: "", categoria: "guias_manuales" });
   const fileRef = useRef<HTMLInputElement>(null);
+  const [actividad, setActividad] = useState("");
 
   const docs = (data ? (tab === "academia" ? data.academia : data.biblioteca) : []).filter(
     (d) => !q.trim() || `${d.nombre_archivo} ${d.autor} ${d.organizacion_nombre ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
-  const pendientes = data?.academia.filter((d) => d.estado === "pendiente") ?? [];
+  const pendientes = data?.biblioteca.filter((d) => d.estado === "pendiente") ?? [];
 
   async function setEstado(d: Documento, estado: string) {
     setBusy(true);
     try {
       const body = new FormData();
       body.append("estado", estado);
-      await apiFetch(`/admin/academia/${d.id}/estado`, { method: "PATCH", body });
+      await apiFetch(`/admin/${d.seccion}/${d.id}/estado`, { method: "PATCH", body });
       toast(estado === "aprobado" ? "Recurso aprobado" : "Recurso rechazado");
       reload();
     } catch (e) {
@@ -80,7 +81,11 @@ export default function AdminRepositorioPage() {
       body.append("descripcion", form.descripcion.trim());
       body.append("autor", form.autor.trim());
       if (form.seccion === "biblioteca" && form.tematica_id) body.append("tematica_id", form.tematica_id);
-      if (form.seccion === "academia") body.append("categoria", form.categoria);
+      if (form.seccion === "academia") {
+        if (!actividad) throw new Error("Selecciona un voluntariado");
+        body.append("categoria", form.categoria);
+        body.append("oportunidad_id", actividad);
+      }
       await apiFetch(`/admin/repositorio/${form.seccion}`, { method: "POST", body });
       toast("Documento publicado");
       setUploadOpen(false);
@@ -113,7 +118,7 @@ export default function AdminRepositorioPage() {
     <>
       <PageHeader
         title="Repositorio"
-        description="Documentos de la Biblioteca y revisión de la Academia."
+        description="Revisa los aportes para la Biblioteca pública y gestiona los materiales de aprendizaje de cada voluntariado."
         actions={
           <Button onClick={() => setUploadOpen(true)}>
             <Upload className="h-4 w-4" /> Subir documento
@@ -133,7 +138,7 @@ export default function AdminRepositorioPage() {
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Spinner />}
 
-      {tab === "academia" && !!pendientes.length && (
+      {tab === "biblioteca" && !!pendientes.length && (
         <Alert tone="amber" className="mb-5">
           {pendientes.length} {pendientes.length === 1 ? "recurso pendiente" : "recursos pendientes"} de revisión — aparecen marcados abajo.
         </Alert>
@@ -211,6 +216,9 @@ export default function AdminRepositorioPage() {
           <Field label="Título" hint="Si lo dejas vacío se usa el nombre del archivo">
             {(id) => <Input id={id} maxLength={255} value={form.nombre_archivo} onChange={(e) => setForm((f) => ({ ...f, nombre_archivo: e.target.value }))} />}
           </Field>
+          {form.seccion === "academia" && <Field label="Voluntariado" required>
+            {id => <Select id={id} value={actividad} placeholder="Selecciona una actividad" onChange={e => setActividad(e.target.value)} options={(data?.voluntariados ?? []).map(op => ({value: op.id, label: op.titulo}))} />}
+          </Field>}
           <Field label="Descripción" required={form.seccion === "academia"}>
             {(id) => <Textarea id={id} maxLength={500} value={form.descripcion} onChange={(e) => setForm((f) => ({ ...f, descripcion: e.target.value }))} />}
           </Field>

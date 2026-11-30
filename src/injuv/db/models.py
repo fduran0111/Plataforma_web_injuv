@@ -195,6 +195,8 @@ class BibliotecaTematica(Base):
 class BibliotecaDocumento(Base):
     __tablename__ = "biblioteca_documentos"
 
+    estado: Mapped[str] = mapped_column(String(20), default="pendiente")
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     nombre_archivo: Mapped[str] = mapped_column(String(255))
     archivo_filename: Mapped[str] = mapped_column(String(255))
@@ -211,6 +213,8 @@ class BibliotecaDocumento(Base):
 
 class AcademiaDocumento(Base):
     __tablename__ = "academia_documentos"
+
+    oportunidad_id: Mapped[int | None] = mapped_column(ForeignKey("oportunidades.id", ondelete="SET NULL"))
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     organizacion_id: Mapped[int | None] = mapped_column(ForeignKey("organizaciones.id"))

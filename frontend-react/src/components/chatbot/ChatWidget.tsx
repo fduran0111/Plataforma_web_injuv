@@ -17,7 +17,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["empezar", "comenzar", "iniciar", "cómo empezar", "primeros pasos", "por dónde empezar"],
     response:
-      'Es muy sencillo: crea tu cuenta, explora los voluntariados en la sección "Oportunidades" filtrando por región o área, y postula a la que mejor se ajuste a tus intereses. Si es tu primera vez, revisa la Academia para prepararte antes de participar.',
+      'Crea tu cuenta, explora los voluntariados en "Oportunidades" y postula al que se ajuste a tus intereses. Puedes consultar material general en la Biblioteca sin iniciar sesión.',
   },
   {
     keywords: ["voluntariado", "oportunidades", "proyectos", "participar", "ayudar", "oportunidad"],
@@ -27,7 +27,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["experiencia", "experiencia previa", "sin experiencia", "no tengo experiencia", "primer vez", "principiante"],
     response:
-      "Sí, absolutamente. Muchas oportunidades no requieren experiencia y están pensadas para quienes recién comienzan. Lo importante es tu compromiso. Te recomendamos revisar la Academia para prepararte mejor.",
+      "Muchas oportunidades no requieren experiencia. Revisa los requisitos en la ficha de cada voluntariado; si te seleccionan, allí encontrarás su Academia.",
   },
   {
     keywords: ["requisitos", "edad", "necesito", "documentos", "requiere"],
@@ -42,7 +42,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["formación", "aprender", "cursos", "talleres", "academia", "capacitación", "preparación"],
     response:
-      'En la sección "Academia" hay guías, plantillas y videos sobre liderazgo, trabajo comunitario, gestión de emergencias e inclusión, entre otros temas, para prepararte antes y durante tu voluntariado.',
+      'Desde "Mis postulaciones", abre la Academia del voluntariado en el que te seleccionaron. Allí puedes descargar las cápsulas, manuales y videos que publique la organización. Para material general, visita la Biblioteca pública.',
   },
   {
     keywords: ["beneficios", "de qué me sirve", "para qué sirve", "ventajas", "qué gano", "qué obtengo"],

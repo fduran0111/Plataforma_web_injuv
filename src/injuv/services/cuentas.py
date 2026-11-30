@@ -1,11 +1,12 @@
 """Operaciones de cuentas que afectan varias tablas."""
 from __future__ import annotations
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from injuv.db.models import (
     AcademiaDocumento,
+    BibliotecaDocumento,
     Noticia,
     Notificacion,
     Oportunidad,
@@ -30,6 +31,9 @@ def eliminar_organizacion(db: Session, org: Organizacion) -> None:
     for doc in db.scalars(select(AcademiaDocumento).where(AcademiaDocumento.organizacion_id == org.id)):
         files.delete("repositorio_academia", doc.archivo_filename)
         db.delete(doc)
+    # Conserva los aportes a Biblioteca, su autoría y su estado de revisión.
+    db.execute(update(BibliotecaDocumento).where(BibliotecaDocumento.organizacion_id == org.id)
+               .values(organizacion_id=None))
     for miembro in db.scalars(select(Usuario).where(Usuario.organizacion_afiliada == org.id)):
         miembro.organizacion_afiliada = None
         miembro.organizacion_rol = "miembro"

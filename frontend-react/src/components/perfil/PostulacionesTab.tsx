@@ -99,6 +99,7 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
                     : p.estado_confirmacion === "No confirmado"
                       ? "Indicaste que no participarás."
                       : "Confirma tu participación para la organización."}
+                  {p.estado_confirmacion !== "No confirmado" && <Link className="mt-1 block font-semibold underline" href={`/oportunidades/${p.oportunidad_id}#academia`}>Ver Academia del voluntariado</Link>}
                 </span>
                 {p.estado_confirmacion !== "Confirmado" && p.estado_confirmacion !== "No confirmado" && (
                   <span className="flex gap-2">

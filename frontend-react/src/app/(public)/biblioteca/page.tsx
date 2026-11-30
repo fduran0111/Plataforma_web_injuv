@@ -23,7 +23,7 @@ export default function BibliotecaPage() {
         tono="ambar"
         compacta
         lineas={["Biblioteca", "y estudios"]}
-        texto="Investigaciones, encuestas e informes del INJUV y sus aliados sobre juventud, participación y voluntariado. Descárgalos gratis."
+        texto="Consulta guías, estudios y material informativo sobre juventud y voluntariado. Los aportes de organizaciones se publican después de la revisión de INJUV."
         lado={
           data ? (
             <p className="text-right lg:text-left">

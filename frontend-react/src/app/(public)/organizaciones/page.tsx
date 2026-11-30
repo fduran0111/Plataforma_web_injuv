@@ -1,9 +1,8 @@
 "use client";
 
-import { ArrowUpRight, Building2, Search } from "lucide-react";
+import { ArrowUpRight, Building2, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
-import { Stagger, StaggerItem } from "@/components/home/Stagger";
 import Portada from "@/components/public/Portada";
 import { Avatar, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -11,30 +10,58 @@ import { fileUrl } from "@/lib/api";
 import { REGIONES } from "@/lib/constants";
 import type { Organizacion } from "@/lib/types";
 
-function FilaOrganizacion({ o }: { o: Organizacion }) {
+const PAISAJES = [
+  ["#d7e7e2", "#99c4ba", "#467e77"],
+  ["#e9e3d4", "#d2b98e", "#a67e52"],
+  ["#e0e9f0", "#aac4d9", "#6b8da8"],
+] as const;
+
+function Cubierta({ o }: { o: Organizacion }) {
+  const [fondo, cerro, valle] = PAISAJES[o.id % PAISAJES.length];
+  const src = o.tiene_banner ? fileUrl.banner(o.id, o.banner_version) : null;
+  const [fallido, setFallido] = useState<string | null>(null);
+  return (
+    <div aria-hidden="true" className="relative aspect-[3.2] overflow-hidden" style={{ backgroundColor: fondo }}>
+      {src && src !== fallido ? (
+        // eslint-disable-next-line @next/next/no-img-element -- Banner versionado servido por la API.
+        <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={() => setFallido(src)} />
+      ) : (
+        <svg className="absolute inset-0 h-full w-full" viewBox="0 0 400 125" preserveAspectRatio="xMidYMid slice">
+          <g transform={o.id % 2 ? "translate(400) scale(-1 1)" : undefined}>
+            <circle cx="305" cy="32" r="17" fill="#fffdf8" opacity=".8" />
+            <path d="M-15 98 Q45 99 102 65 T202 52 Q248 70 310 43 T420 34 V136 H-15Z" fill={cerro} />
+            <path d="M-15 81 Q45 45 106 77 T223 95 Q301 61 420 88 V136 H-15Z" fill={valle} />
+            <path d="M-10 92 Q49 58 107 89 T225 105 Q320 75 414 100 M-10 101 Q49 67 107 98 T225 114 Q320 84 414 109" fill="none" stroke={fondo} opacity=".55" />
+          </g>
+        </svg>
+      )}
+    </div>
+  );
+}
+
+function TarjetaOrganizacion({ o }: { o: Organizacion }) {
   const n = o.num_oportunidades ?? 0;
+  const ubicacion = [o.comuna, o.region].filter(Boolean).join(", ");
   return (
     <Link
       href={`/organizaciones/${o.id}`}
-      className="fila-org group grid grid-cols-[auto_1fr_auto] items-center gap-x-4 gap-y-3 rounded-2xl bg-surface px-4 py-5 text-fg sm:px-6 lg:grid-cols-[auto_minmax(0,1.5fr)_minmax(0,1fr)_auto_auto] lg:gap-x-8"
+      aria-label={`Ver perfil de ${o.nombre}`}
+      className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface text-fg hover:border-brand/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
     >
-      <Avatar name={o.nombre} src={o.tiene_logo ? fileUrl.logo(o.id, o.logo_version) : null} size={56} className="ring-0" />
-      <div className="min-w-0">
-        <h3 className="titulo-vivo fila-org-texto truncate text-h3 text-fg">{o.nombre}</h3>
-        <p className="fila-org-suave mt-0.5 truncate text-sm text-fg-muted">
-          {[o.area_trabajo, o.region].filter(Boolean).join(" · ") || "Sin área definida"}
-        </p>
+      <Cubierta o={o} />
+      <div className="relative flex flex-1 flex-col px-5 pb-4 sm:px-6">
+        <div aria-hidden="true" className="-mt-7 flex items-end gap-3">
+          <Avatar name={o.nombre} src={o.tiene_logo ? fileUrl.logo(o.id, o.logo_version) : null} size={60} className="object-contain ring-4 [&:is(img)]:bg-white" />
+          {o.area_trabajo && <span className="line-clamp-1 pb-1 text-sm font-medium text-fg-secondary">{o.area_trabajo}</span>}
+        </div>
+        <h3 className="mt-4 break-words font-display text-[1.55rem] leading-tight tracking-tight text-balance">{o.nombre}</h3>
+        {ubicacion && <p className="mt-2 flex items-baseline gap-1.5 text-sm text-fg-muted"><MapPin aria-hidden className="relative top-0.5 size-3.5 shrink-0" />{ubicacion}</p>}
+        <p className="mt-3 mb-5 line-clamp-3 break-words text-sm leading-relaxed text-fg-secondary">{o.descripcion_breve?.trim() || o.descripcion?.trim() || "Esta organización aún no ha publicado una descripción."}</p>
+        <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-3 text-sm">
+          <span><strong className="font-display text-xl tabular-nums">{n}</strong> {n === 1 ? "voluntariado" : "voluntariados"}</span>
+          <span className="inline-flex items-center gap-1 font-semibold text-brand group-hover:underline">Ver perfil <ArrowUpRight aria-hidden className="size-4" /></span>
+        </div>
       </div>
-      <p className="fila-org-suave col-span-3 line-clamp-2 text-sm leading-relaxed text-fg-muted lg:col-span-1">
-        {o.descripcion_breve || o.descripcion || "Sin descripción."}
-      </p>
-      <p className="fila-org-texto hidden text-right lg:block">
-        <span className="block font-display text-3xl leading-none tabular-nums tracking-[-0.02em]">{n}</span>
-        <span className="fila-org-suave mt-1 block text-xs text-fg-muted">{n === 1 ? "voluntariado" : "voluntariados"}</span>
-      </p>
-      <span aria-hidden className="fila-org-flecha col-start-3 row-start-1 flex h-10 w-10 items-center justify-center rounded-full border-[1.5px] [border-color:color-mix(in_srgb,currentColor_25%,transparent)] lg:col-start-5">
-        <ArrowUpRight className="h-4 w-4" />
-      </span>
     </Link>
   );
 }
@@ -49,8 +76,9 @@ export default function OrganizacionesPage() {
     <>
       <Portada
         tono="tinta"
-        lineas={["Las organizaciones", "detrás de cada causa"]}
-        texto="Fundaciones, corporaciones y colectivos de todo Chile que abren sus puertas al voluntariado joven. Conócelas y revisa qué están convocando."
+        compacta
+        lineas={["Organizaciones"]}
+        texto="Conoce a quienes organizan los voluntariados y descubre en qué lugares y causas participan."
       >
         <div className="grid gap-2 md:grid-cols-[1.8fr_1fr]">
           <div className="relative">
@@ -72,13 +100,9 @@ export default function OrganizacionesPage() {
         )}
         {data?.length === 0 && <EmptyState icon={Building2} title="No encontramos organizaciones" description="Prueba con otro nombre o región." />}
         {!!data?.length && (
-          <Stagger key={query} className="grid gap-2" stagger={0.05}>
-            {data.map((o) => (
-              <StaggerItem key={o.id}>
-                <FilaOrganizacion o={o} />
-              </StaggerItem>
-            ))}
-          </Stagger>
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {data.map((o) => <TarjetaOrganizacion key={o.id} o={o} />)}
+          </div>
         )}
       </div>
     </>

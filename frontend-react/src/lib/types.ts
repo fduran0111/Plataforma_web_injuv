@@ -90,7 +90,7 @@ export type Oportunidad = {
   encargados_ids: number[];
   num_postulaciones: number;
   created_at: string | null;
-  mi_postulacion?: { id: number; estado: string } | null;
+  mi_postulacion?: { id: number; estado: string; estado_confirmacion?: string | null } | null;
 };
 
 export type Asistencia = "SI" | "No" | "No aplica";
@@ -225,6 +225,7 @@ export type Noticia = {
 };
 
 export type Documento = {
+  oportunidad_id?: number | null;
   id: number;
   seccion: "biblioteca" | "academia";
   nombre_archivo: string;
