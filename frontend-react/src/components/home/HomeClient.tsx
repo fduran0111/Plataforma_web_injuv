@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Award, BookOpen, Building2, GraduationCap, HeartHandshake, Search, Send, UserPlus } from "lucide-react";
+import { ArrowRight, Award, BookOpen, Building2, HeartHandshake, Search, Send, UserPlus } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { animate, type AnimationPlaybackControls } from "motion";
@@ -545,20 +545,9 @@ export default function HomeClient({ portada }: { portada: PortadaPublica | null
       <section className="bg-papel-strong">
         <div className="mx-auto max-w-7xl px-4 py-24 sm:px-6 lg:px-8 lg:py-32">
         <SectionTitle eyebrow="Recursos" title="Aprende y súmate" highlight="súmate" />
-        <Stagger className="grid gap-5 md:grid-cols-3 lg:gap-8" stagger={0}>
+        <Stagger className="grid gap-5 md:grid-cols-2 lg:gap-8" stagger={0}>
           {(
             [
-            {
-              href: "/academia",
-              icon: GraduationCap,
-              title: "Academia de voluntariado",
-              text: "Guías, plantillas y videos para prepararte antes de participar.",
-              cta: "Explorar",
-              card: "bg-brand text-white focus-visible:outline-brand",
-              chip: "bg-white/15 text-white",
-              body: "text-white/85",
-              go: "bg-white text-brand",
-            },
             {
               href: "/biblioteca",
               icon: BookOpen,

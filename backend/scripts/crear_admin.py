@@ -1,16 +1,34 @@
 """
-Script para crear un usuario admin en la base de datos
+Script para crear un usuario admin en la base de datos.
+
+Requiere variables de entorno (nunca credenciales fijas en el código):
+  DATABASE_URI   -> cadena de conexión PostgreSQL
+  ADMIN_EMAIL    -> correo del admin (opcional, por defecto admin@injuv.cl)
+  ADMIN_PASSWORD -> contraseña del admin (OBLIGATORIA)
 """
+import os
+
 from werkzeug.security import generate_password_hash
 import psycopg2
 import sys
 
-# Configuración de la base de datos
+DATABASE_URI = os.environ.get('DATABASE_URI')
+ADMIN_PASSWORD = os.environ.get('ADMIN_PASSWORD')
+
+if not DATABASE_URI:
+    sys.exit('Define DATABASE_URI con la cadena de conexión PostgreSQL.')
+if not ADMIN_PASSWORD or len(ADMIN_PASSWORD) < 8:
+    sys.exit('Define ADMIN_PASSWORD con una contraseña de al menos 8 caracteres.')
+
+# Parsear la URI para psycopg2
+from urllib.parse import urlparse
+_parsed = urlparse(DATABASE_URI)
 DB_CONFIG = {
-    'host': 'localhost',
-    'database': 'INJUV',
-    'user': 'postgres',
-    'password': 'UTEM2022'
+    'host': _parsed.hostname or 'localhost',
+    'port': _parsed.port or 5432,
+    'database': _parsed.path.lstrip('/'),
+    'user': _parsed.username or 'postgres',
+    'password': _parsed.password or '',
 }
 
 def crear_admin():
@@ -21,8 +39,8 @@ def crear_admin():
         cursor = conn.cursor()
 
         # Datos del admin
-        email = 'admin@injuv.cl'
-        password = 'admin123'
+        email = os.environ.get('ADMIN_EMAIL', 'admin@injuv.cl')
+        password = ADMIN_PASSWORD
         nombre = 'Admin'
         apellido = 'Sistema'
         rol = 'admin'

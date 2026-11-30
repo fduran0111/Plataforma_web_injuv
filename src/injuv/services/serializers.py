@@ -287,8 +287,10 @@ def documento(
         "organizacion_id": d.organizacion_id,
     }
     if isinstance(d, BibliotecaDocumento):
+        data["estado"] = d.estado
         data["tematica_id"] = d.tematica_id
     else:
+        data["oportunidad_id"] = d.oportunidad_id
         data["estado"] = d.estado or "pendiente"
         data["categoria"] = d.categoria
     if extra:

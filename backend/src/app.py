@@ -57,7 +57,9 @@ def handle_preflight():
         return response
 
 # Configuración de la base de datos
-app.config['SQLALCHEMY_DATABASE_URI'] = 'postgresql://postgres:UTEM2022@localhost/INJUV'
+app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get(
+    'DATABASE_URI', 'postgresql://postgres@localhost/INJUV'
+)
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Configuración de Flask-Mail
@@ -7909,4 +7911,8 @@ def serve_static(path):
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host='0.0.0.0', port=5500)
+    app.run(
+        debug=os.environ.get('FLASK_DEBUG') == '1',
+        host=os.environ.get('FLASK_HOST', '127.0.0.1'),
+        port=int(os.environ.get('FLASK_PORT', '5500')),
+    )

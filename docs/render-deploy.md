@@ -15,6 +15,13 @@
 
 ## API en Render
 
+Antes de desplegar la separación de Biblioteca y Academia, aplicar
+`migrations/015_repositorio_por_voluntariado.sql` en la base de destino.
+Los documentos de Biblioteca ya publicados se conservan; los de Academia
+sin voluntariado no se muestran a participantes. Servir únicamente FastAPI:
+el Flask legado no aplica estos permisos y no debe compartir tráfico ni acceso
+público al almacenamiento.
+
 ### Opción A — Blueprint (recomendada)
 
 1. [Render Dashboard](https://dashboard.render.com) → **New** → **Blueprint** → conectar el repo.

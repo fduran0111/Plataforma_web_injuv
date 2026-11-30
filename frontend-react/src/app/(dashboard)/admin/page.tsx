@@ -179,13 +179,13 @@ export default function AdminResumenPage() {
       <m.div {...grupo(0.06)} className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Mini icon={Clock} label="Horas de voluntariado" value={r.horas_voluntariado} />
         <Mini icon={Newspaper} label="Noticias publicadas" value={r.noticias} />
-        <Mini icon={BookOpen} label="Biblioteca" value={r.documentos_biblioteca} hint="documentos" />
+        <Mini icon={BookOpen} label="Biblioteca" value={r.documentos_biblioteca} hint="documentos" href="/admin/repositorio"
+          alerta={r.biblioteca_pendientes > 0 ? `${formatNumber(r.biblioteca_pendientes)} por revisar` : undefined} />
         <Mini
           icon={GraduationCap}
           label="Academia"
           value={r.documentos_academia}
           href="/admin/repositorio"
-          alerta={r.academia_pendientes > 0 ? `${formatNumber(r.academia_pendientes)} por revisar` : undefined}
         />
       </m.div>
 

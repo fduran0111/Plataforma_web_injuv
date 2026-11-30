@@ -1,6 +1,8 @@
 """Oportunidades de voluntariado: listado público, gestión por organizaciones y postulación."""
 from __future__ import annotations
 
+import logging
+import time
 from datetime import date, datetime
 from typing import Any
 
@@ -9,14 +11,36 @@ from sqlalchemy import Text, and_, cast, func, or_, select, update
 
 from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion
 from injuv.db.models import Asistencia, Oportunidad, Organizacion, Postulacion, Usuario
+from injuv.db.session import new_session
 from injuv.schemas.oportunidades import AsistenciaDiaBody, CorreoMasivoBody, EncargadosBody, EstadoOportunidadBody, FechasBody, OportunidadBody, PostularBody
 from injuv.security.rbac import is_admin, normalize_role
 from injuv.services import files, mailer, notificaciones, serializers
 from injuv.services.catalogo import ESTADO_DECLINADA, ESTADOS_OPORTUNIDAD_ABIERTOS, rechazo_participacion
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/oportunidades", tags=["Oportunidades"])
 
 _FIELD_MAP = {"region": "region_opor", "ciudad": "ciudad_opor", "comuna": "comuna_opor"}
+
+_ultimo_barrido_certificados = 0.0
+_INTERVALO_BARRIDO_CERTIFICADOS = 600  # segundos
+
+
+def _emitir_certificados_bg() -> None:
+    """Emite certificados pendientes en segundo plano, como máximo una vez cada
+    `_INTERVALO_BARRIDO_CERTIFICADOS`, para que una lectura pública no dispare PDFs."""
+    global _ultimo_barrido_certificados
+    now = time.time()
+    if now - _ultimo_barrido_certificados < _INTERVALO_BARRIDO_CERTIFICADOS:
+        return
+    _ultimo_barrido_certificados = now
+    db = new_session()
+    try:
+        emitir_certificados_de_terminados(db)
+    except Exception:
+        logger.exception("Error en el barrido de certificados pendientes")
+    finally:
+        db.close()
 
 
 def _count_subquery():
@@ -193,6 +217,7 @@ def _apply_body(op: Oportunidad, body: OportunidadBody) -> None:
 @router.get("")
 def listar(
     db: DbSession,
+    background: BackgroundTasks,
     estado: str | None = Query(None, description="activa | abierta | cerrada | todas"),
     region: str | None = None,
     area: str | None = None,
@@ -201,7 +226,7 @@ def listar(
     limit: int = Query(200, ge=1, le=500),
 ) -> list[dict[str, Any]]:
     cerrar_convocatorias_vencidas(db)
-    emitir_certificados_de_terminados(db)
+    background.add_task(_emitir_certificados_bg)
     counts = _count_subquery()
     stmt = (
         select(Oportunidad, Organizacion, func.coalesce(counts.c.n, 0))
@@ -234,7 +259,7 @@ def listar(
 @router.get("/mias")
 def listar_de_mi_organizacion(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
     """El administrador ve todos los voluntariados de su organización; un tutor, solo los que tiene a cargo."""
-    lista = listar(db, estado="todas", organizacion_id=org.id, limit=500)
+    lista = listar(db, BackgroundTasks(), estado="todas", organizacion_id=org.id, limit=500)
     if es_admin_organizacion(user, org):
         return lista
     return [op for op in lista if user.id in (op.get("encargados_ids") or [])]
@@ -258,9 +283,9 @@ def listar_mis_tutorias(db: DbSession, user: CurrentUser) -> list[dict[str, Any]
 
 
 @router.get("/{oportunidad_id}")
-def obtener(oportunidad_id: int, db: DbSession, user: OptionalUser) -> dict[str, Any]:
+def obtener(oportunidad_id: int, db: DbSession, user: OptionalUser, background: BackgroundTasks) -> dict[str, Any]:
     cerrar_convocatorias_vencidas(db)
-    emitir_certificados_de_terminados(db)
+    background.add_task(_emitir_certificados_bg)
     op = get_oportunidad_or_404(db, oportunidad_id)
     data = _serialize(db, op)
     data["mi_postulacion"] = None

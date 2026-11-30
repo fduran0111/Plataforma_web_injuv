@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, GraduationCap, LayoutDashboard, MessageSquareQuote, ShieldAlert, UserPlus, Users } from "lucide-react";
+import { BookOpen, Building2, GraduationCap, LayoutDashboard, MessageSquareQuote, ShieldAlert, UserPlus, Users } from "lucide-react";
 import { usePathname } from "next/navigation";
 import DashboardShell from "@/components/layout/DashboardShell";
 import RequireAuth from "@/components/RequireAuth";
@@ -10,7 +10,8 @@ const NAV = [
   { href: "/organizacion", label: "Resumen", icon: LayoutDashboard },
   { href: "/organizacion/oportunidades", label: "Voluntariados", icon: Users },
   { href: "/organizacion/perfil", label: "Perfil de la organización", icon: Building2, soloAdmin: true },
-  { href: "/organizacion/academia", label: "Academia", icon: GraduationCap },
+  { href: "/organizacion/academia", label: "Academia", icon: GraduationCap, soloAdmin: true },
+  { href: "/organizacion/biblioteca", label: "Biblioteca", icon: BookOpen, soloAdmin: true },
   { href: "/organizacion/resenas", label: "Reseñas", icon: MessageSquareQuote, soloAdmin: true },
   { href: "/organizacion/equipo", label: "Equipo", icon: UserPlus, soloAdmin: true },
 ];

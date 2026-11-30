@@ -35,3 +35,8 @@ def get_db() -> Generator[Session, None, None]:
         yield db
     finally:
         db.close()
+
+
+def new_session() -> Session:
+    """Sesión independiente para tareas de fondo (no usar en requests)."""
+    return _factory()()

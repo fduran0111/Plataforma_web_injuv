@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { DeadlineBadge } from "@/components/oportunidades/OportunidadCard";
+import AcademiaActividad from "@/components/oportunidades/AcademiaActividad";
 import Entrada from "@/components/public/Entrada";
 import { Alert, Avatar, Badge, Button, Card, ErrorState, LinkButton, Modal, Spinner, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -234,6 +235,9 @@ export default function OportunidadDetailPage() {
         <Entrada as="article" retraso={0.25} className="lg:col-span-7">
           <h2 className="text-h2 text-fg">Sobre este voluntariado</h2>
           <Descripcion texto={op.descripcion ?? ""} />
+          {user && op.mi_postulacion?.estado === "Seleccionado" && op.mi_postulacion.estado_confirmacion !== "No confirmado" && (
+            <AcademiaActividad key={`${user.id}-${op.id}`} id={op.id} />
+          )}
         </Entrada>
 
         <Entrada as="aside" retraso={0.32} className="space-y-6 lg:col-span-4 lg:col-start-9 lg:sticky lg:top-24 lg:self-start">

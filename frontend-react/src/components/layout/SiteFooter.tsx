@@ -64,8 +64,8 @@ export default function SiteFooter() {
               </Link>
             </li>
             <li>
-              <Link href="/academia" className={LINK}>
-                Recursos de formación
+              <Link href="/organizacion/biblioteca" className={LINK}>
+                Proponer material a Biblioteca
               </Link>
             </li>
           </ul>
