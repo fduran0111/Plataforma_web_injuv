@@ -1,7 +1,7 @@
 "use client";
 
-import { Mail, Plus, Search, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Search, Trash2, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import FechasFields, { validarPeriodo } from "@/components/organizacion/FechasFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
 import UbicacionFields, { type Ubicacion } from "@/components/UbicacionFields";
@@ -10,6 +10,8 @@ import { useApi } from "@/hooks/useApi";
 import { apiFetch, fileUrl } from "@/lib/api";
 import { AREAS_VOLUNTARIADO } from "@/lib/constants";
 import type { Oportunidad, TipoPregunta } from "@/lib/types";
+
+const normalizarBusqueda = (texto: string) => texto.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 type FormState = {
   titulo: string;
@@ -98,7 +100,6 @@ const preguntasDe = (op: Oportunidad): PreguntaForm[] =>
 const ubicacionesExtraDe = (op: Oportunidad): Ubicacion[] => (op.ubicaciones ?? []).slice(1).map((u) => ({ ...u }));
 
 type Integrante = { id: number; nombre: string; apellido: string; email: string; telefono: string; rol: "admin" | "miembro" };
-type CuentaEncontrada = { id: number; nombre: string | null; apellido: string | null; email: string };
 type EncargadoApi = { id: number; nombre: string; apellido: string; email: string; miembro: boolean };
 /** Encargado o contacto posible; `rol: "externo"` = cuenta que no pertenece a la organización. */
 type Persona = { id: number; nombre: string; apellido: string; email: string; telefono: string; rol: "admin" | "miembro" | "externo" };
@@ -129,18 +130,17 @@ export default function OportunidadForm({
   useEffect(() => () => { if (previewImagen) URL.revokeObjectURL(previewImagen); }, [previewImagen]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const { data: integrantes } = useApi<Integrante[]>(open ? "/organizaciones/mia/integrantes" : null);
+  const { data: integrantes, error: errorEquipo, reload: recargarEquipo } = useApi<Integrante[]>(open ? "/organizaciones/mia/integrantes" : null);
   const { data: encargadosGuardados } = useApi<EncargadoApi[]>(open && oportunidad ? `/oportunidades/${oportunidad.id}/encargados` : null);
   const [encargados, setEncargados] = useState<number[]>(oportunidad?.encargados_ids ?? []);
-  const [buscados, setBuscados] = useState<Persona[]>([]);
-  const [correoEncargado, setCorreoEncargado] = useState("");
-  const [buscando, setBuscando] = useState(false);
-  const [errorEncargado, setErrorEncargado] = useState<string | null>(null);
+  const [busquedaEncargado, setBusquedaEncargado] = useState("");
+  const [mostrarOpciones, setMostrarOpciones] = useState(false);
+  const [indice, setIndice] = useState(-1);
+  const listaId = useId();
 
-  /** Personas conocidas por id: integrantes (con teléfono), encargados ya guardados y cuentas buscadas por correo. */
   const personas = new Map<number, Persona>();
-  for (const p of [...buscados, ...(encargadosGuardados ?? []).map((e) => ({ ...e, telefono: "", rol: "externo" as const }))]) {
-    personas.set(p.id, p);
+  for (const p of encargadosGuardados ?? []) {
+    personas.set(p.id, { ...p, telefono: "", rol: "externo" });
   }
   for (const i of integrantes ?? []) personas.set(i.id, i);
   const listaEncargados = encargados.map((id) => personas.get(id)).filter((p): p is Persona => !!p);
@@ -149,35 +149,20 @@ export default function OportunidadForm({
     (p) => p.email && p.email.toLowerCase() === form.responsable_email.trim().toLowerCase(),
   );
 
-  /** Busca la cuenta por correo (igual que en la app) y la agrega como encargado. */
-  async function agregarEncargado() {
-    const email = correoEncargado.trim();
-    if (!email || buscando) return;
-    setBuscando(true);
-    setErrorEncargado(null);
-    try {
-      const c = await apiFetch<CuentaEncontrada>(`/usuarios/buscar?email=${encodeURIComponent(email)}`);
-      if (encargados.includes(c.id)) {
-        setErrorEncargado("Esa cuenta ya es encargada de este voluntariado");
-        return;
-      }
-      const persona: Persona = personas.get(c.id) ?? {
-        id: c.id,
-        nombre: (c.nombre ?? "").trim(),
-        apellido: (c.apellido ?? "").trim(),
-        email: c.email,
-        telefono: "",
-        rol: "externo",
-      };
-      setBuscados((prev) => [...prev.filter((p) => p.id !== c.id), persona]);
-      setEncargados((prev) => [...prev, c.id]);
-      setCorreoEncargado("");
-      if (!form.responsable_email.trim()) elegirContacto(persona);
-    } catch (err) {
-      setErrorEncargado((err as Error).message);
-    } finally {
-      setBuscando(false);
-    }
+  const prefijo = normalizarBusqueda(busquedaEncargado);
+  const terminos = prefijo.split(/\s+/);
+  const opciones = [...personas.values()].filter(p => {
+    if (!prefijo || p.rol === "externo" || encargados.includes(p.id)) return false;
+    const palabras = normalizarBusqueda(`${p.nombre} ${p.apellido}`).split(/\s+/);
+    return p.email.toLowerCase().startsWith(prefijo) || terminos.every(t => palabras.some(palabra => palabra.startsWith(t)));
+  }).sort((a,b) => a.email.localeCompare(b.email)).slice(0, 8);
+  const abierto = mostrarOpciones && !!prefijo;
+  function agregarEncargado(p: Persona) {
+    setEncargados(prev => prev.includes(p.id) ? prev : [...prev, p.id]);
+    setBusquedaEncargado("");
+    setMostrarOpciones(false);
+    setIndice(-1);
+    if (!form.responsable_email.trim()) elegirContacto(p);
   }
 
   /** Al elegir un contacto se copian sus datos; quedan editables por si hay que ajustar algo. */
@@ -481,34 +466,51 @@ export default function OportunidadForm({
           <p className="mb-3 mt-0.5 text-xs text-fg-muted">
             Solo los encargados (y el administrador de la organización) pueden editar este voluntariado y gestionar a sus postulantes. El resto del equipo lo verá en modo lectura.
           </p>
-          <div className="flex gap-2">
-            <div className="relative flex-1">
-              <Mail className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
+          <div>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" aria-hidden />
               <Input
-                type="email"
-                aria-label="Correo del encargado"
-                placeholder="encargado@correo.cl"
+                type="text" autoComplete="off" role="combobox"
+                aria-autocomplete="list" aria-expanded={abierto && opciones.length > 0}
+                aria-controls={abierto && opciones.length ? listaId : undefined}
+                aria-activedescendant={abierto && opciones[indice] ? `${listaId}-${opciones[indice].id}` : undefined}
+                aria-label="Buscar encargado por nombre, apellido o correo"
+                placeholder="Busca por nombre, apellido o correo"
                 className="pl-9"
-                value={correoEncargado}
+                value={busquedaEncargado}
                 onChange={(e) => {
-                  setCorreoEncargado(e.target.value);
-                  setErrorEncargado(null);
+                  setBusquedaEncargado(e.target.value);
+                  setMostrarOpciones(true);
+                  setIndice(-1);
                 }}
+                onFocus={() => setMostrarOpciones(true)}
+                onBlur={() => { setMostrarOpciones(false); setIndice(-1); }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
+                  if (e.key === "Escape" && abierto) {
+                    e.stopPropagation(); setMostrarOpciones(false); setIndice(-1);
+                  } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && prefijo && opciones.length) {
+                    e.preventDefault(); setMostrarOpciones(true);
+                    setIndice(e.key === "ArrowDown" ? Math.min(indice + 1, opciones.length - 1) : indice < 0 ? opciones.length - 1 : Math.max(0, indice - 1));
+                  } else if (e.key === "Enter") {
                     e.preventDefault();
-                    agregarEncargado();
+                    if (abierto && opciones[indice < 0 ? 0 : indice]) agregarEncargado(opciones[indice < 0 ? 0 : indice]);
                   }
                 }}
               />
             </div>
-            <Button type="button" variant="outline" onClick={agregarEncargado} loading={buscando} disabled={!correoEncargado.trim()}>
-              <Search className="h-4 w-4" /> Agregar
-            </Button>
+            {abierto && opciones.length > 0 && <ul id={listaId} role="listbox" aria-label="Integrantes disponibles" className="mt-1 divide-y divide-border rounded-xl border border-border bg-surface">
+              {opciones.map((p, i) => <li key={p.id} id={`${listaId}-${p.id}`} role="option" aria-selected={indice === i}
+                className="cursor-pointer px-4 py-2 text-sm hover:bg-brand-soft aria-selected:bg-brand-soft"
+                onMouseDown={e => e.preventDefault()} onClick={() => agregarEncargado(p)}>
+                <span className="block break-all font-semibold">{p.email}</span>
+                <span className="text-xs text-fg-muted">{p.nombre} {p.apellido}</span>
+              </li>)}
+            </ul>}
+            {errorEquipo ? <p role="alert" className="mt-2 text-sm">No se pudo cargar el equipo. <button type="button" className="underline" onClick={recargarEquipo}>Reintentar</button></p>
+              : abierto && !opciones.length && <p role="status" className="mt-2 text-sm text-fg-muted">{integrantes ? "No hay integrantes disponibles que coincidan con tu búsqueda." : "Cargando integrantes…"}</p>}
           </div>
-          {errorEncargado && <p className="mt-1.5 text-xs text-red-700">{errorEncargado}</p>}
           <p className="mt-1.5 text-xs text-fg-muted">
-            Puede ser cualquier cuenta registrada. Si no pertenece a la organización queda como encargado externo: conserva sus permisos de voluntario y no puede editar el voluntariado.
+            Elige un integrante de tu organización. Puedes usar las flechas y Enter para agregarlo.
           </p>
           <p className="mb-2 mt-4 text-xs font-semibold text-fg-secondary">
             {encargados.length === 1 ? "1 encargado" : `${encargados.length} encargados`}

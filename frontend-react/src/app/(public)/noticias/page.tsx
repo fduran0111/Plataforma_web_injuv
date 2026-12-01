@@ -2,6 +2,7 @@
 
 import { ArrowUpRight, Newspaper } from "lucide-react";
 import Link from "next/link";
+import FotoNoticia from "@/components/FotoNoticia";
 import { NoticiaCard, NoticiaCardSkeleton } from "@/components/ContentCards";
 import { Stagger, StaggerItem } from "@/components/home/Stagger";
 import Entrada from "@/components/public/Entrada";
@@ -15,7 +16,7 @@ import type { Noticia } from "@/lib/types";
 const fechaCorta = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short" });
 
 function Destacada({ n }: { n: Noticia }) {
-  const fecha = n.fecha_publicacion ? new Date(`${n.fecha_publicacion}T00:00:00`) : null;
+  const fecha = n.fecha_publicacion ? new Date(`${n.fecha_publicacion.slice(0, 10)}T00:00:00`) : null;
   return (
     <Link
       href={`/noticias/${n.id}`}
@@ -23,16 +24,7 @@ function Destacada({ n }: { n: Noticia }) {
     >
       <div className="persiana-montaje relative aspect-[16/10] overflow-clip lg:col-span-7 lg:aspect-auto lg:min-h-[420px]">
         {n.imagen ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element -- relleno ambiental de la misma foto */}
-            <img aria-hidden src={fileUrl.noticia(n.imagen)} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-xl saturate-150" />
-            {/* eslint-disable-next-line @next/next/no-img-element -- imagen servida por la API */}
-            <img
-              src={fileUrl.noticia(n.imagen)}
-              alt=""
-              className="relative h-full w-full object-contain transition-transform duration-700 ease-[var(--ease-out)] group-hover:scale-[1.03]"
-            />
-          </>
+          <div className="absolute inset-0"><FotoNoticia src={fileUrl.noticia(n.imagen)} x={n.foco_x} y={n.foco_y} /></div>
         ) : (
           <div className="persiana-fondo flex h-full flex-col justify-between bg-ambar p-6 text-tinta lg:p-8">
             <Newspaper className="h-8 w-8" />
@@ -68,15 +60,14 @@ export default function NoticiasPage() {
   return (
     <>
       <Portada
-        tono="tinta"
+        tono="noticias"
         compacta
         lineas={["Noticias del", "voluntariado"]}
         texto="Convocatorias, resultados y novedades del programa nacional de voluntariado juvenil."
         lado={
           data && data.length > 0 ? (
-            <p className="text-right lg:text-left">
-              <span className="block font-display text-6xl leading-none tabular-nums tracking-[-0.03em] text-ambar">{data.length}</span>
-              <span className="mt-2 block text-sm text-papel/70">{data.length === 1 ? "noticia publicada" : "noticias publicadas"}</span>
+            <p className="text-sm text-white/90">
+              <strong className="tabular-nums">{data.length}</strong> {data.length === 1 ? "noticia publicada" : "noticias publicadas"}
             </p>
           ) : undefined
         }

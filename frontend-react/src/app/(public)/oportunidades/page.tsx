@@ -50,7 +50,8 @@ function OportunidadesContent() {
   return (
     <>
       <Portada
-        tono="tinta"
+        tono="oportunidades"
+        compacta
         lineas={["Encuentra tu", "voluntariado"]}
         texto="Busca por región y área, revisa los plazos y postula en minutos. Cada hora que entregues queda certificada en tu perfil."
       >

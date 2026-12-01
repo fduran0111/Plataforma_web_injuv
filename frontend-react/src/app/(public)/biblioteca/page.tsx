@@ -5,8 +5,9 @@ import { useDeferredValue, useState } from "react";
 import { DocumentoCard } from "@/components/ContentCards";
 import { Stagger, StaggerItem } from "@/components/home/Stagger";
 import Portada from "@/components/public/Portada";
-import { EmptyState, ErrorState, Spinner } from "@/components/ui";
+import { Button, EmptyState, ErrorState, Spinner } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
+import { useListado } from "@/hooks/useListado";
 import type { Documento, Tematica } from "@/lib/types";
 
 export default function BibliotecaPage() {
@@ -14,21 +15,21 @@ export default function BibliotecaPage() {
   const [tematica, setTematica] = useState("");
   const [q, setQ] = useState("");
   const query = useDeferredValue(new URLSearchParams({ ...(tematica && { tematica_id: tematica }), ...(q && { q }) }).toString());
-  const { data, loading, error, reload } = useApi<Documento[]>(`/biblioteca/documentos${query ? `?${query}` : ""}`);
+  const { data, total, hayMas, loading, cargandoMas, error, reload, verMas } = useListado<Documento>(`/biblioteca/documentos${query ? `?${query}` : ""}`, 12, 0, true);
   const activa = tematicas.data?.find((t) => String(t.id) === tematica);
 
   return (
     <>
       <Portada
-        tono="ambar"
+        tono="biblioteca"
         compacta
         lineas={["Biblioteca", "y estudios"]}
         texto="Consulta guías, estudios y material informativo sobre juventud y voluntariado. Los aportes de organizaciones se publican después de la revisión de INJUV."
         lado={
           data ? (
-            <p className="text-right lg:text-left">
-              <span className="block font-display text-6xl leading-none tabular-nums tracking-[-0.03em] text-tinta">{data.length}</span>
-              <span className="mt-2 block text-sm text-tinta/70">{data.length === 1 ? "documento" : "documentos"}{activa ? ` en ${activa.nombre}` : " disponibles"}</span>
+            <p className="text-sm text-tinta/90">
+              <strong className="tabular-nums">{total}</strong> {total === 1 ? "documento" : "documentos"}
+              {activa ? ` en ${activa.nombre}` : total === 1 ? " disponible" : " disponibles"}
             </p>
           ) : undefined
         }
@@ -66,6 +67,12 @@ export default function BibliotecaPage() {
                 </StaggerItem>
               ))}
             </Stagger>
+          )}
+          {hayMas && (
+            <div className="mt-10 flex flex-col items-center gap-3">
+              <p className="text-sm text-fg-muted tabular-nums">Mostrando {data?.length} de {total}</p>
+              <Button variant="outline" size="lg" loading={cargandoMas} onClick={verMas}>Ver más documentos</Button>
+            </div>
           )}
         </div>
       </div>

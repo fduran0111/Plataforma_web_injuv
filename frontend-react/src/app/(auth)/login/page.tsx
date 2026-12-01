@@ -1,15 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { Alert, Button, Checkbox, Field, Input, PasswordInput } from "@/components/ui";
-import { homeForRole, useAuth } from "@/providers/AuthProvider";
+import { useAuth } from "@/providers/AuthProvider";
 
 function LoginForm() {
   const { login, user, loading } = useAuth();
   const router = useRouter();
-  const next = useSearchParams().get("next");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -17,16 +16,16 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) router.replace(next || homeForRole(user));
-  }, [loading, user, next, router]);
+    if (!loading && user) router.replace("/");
+  }, [loading, user, router]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      const u = await login(email.trim(), password, remember);
-      router.replace(next || homeForRole(u));
+      await login(email.trim(), password, remember);
+      router.replace("/");
     } catch (err) {
       setError((err as Error).message);
       setSubmitting(false);
@@ -74,9 +73,7 @@ export default function LoginPage() {
         </span>
       </h1>
       <p className="hero-sigue mt-4 text-fg-secondary">Ingresa para postular y seguir tus voluntariados.</p>
-      <Suspense>
-        <LoginForm />
-      </Suspense>
+      <LoginForm />
       <p className="hero-sigue mt-6 text-center text-sm text-fg-muted">
         ¿No tienes cuenta?{" "}
         <Link href="/registro" className="font-semibold text-brand underline-offset-4 hover:underline">

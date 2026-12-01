@@ -32,12 +32,11 @@ def rechazo_participacion(p) -> bool:
 
 
 def voluntariado_terminado(op) -> bool:
-    """Terminado si ya llegó la fecha de fin; sin fecha de fin, cuando la oportunidad está cerrada."""
-    if op is None:
+    """Terminado solo cuando ya llegó la fecha de fin. Sin fecha de fin no se da por terminado:
+    «cerrada» significa que cerraron las postulaciones, no que la actividad se haya realizado."""
+    if op is None or not op.fecha_fin_voluntariado:
         return False
-    if op.fecha_fin_voluntariado:
-        return op.fecha_fin_voluntariado <= date.today()
-    return op.estado == "cerrada"
+    return op.fecha_fin_voluntariado <= date.today()
 
 
 def puede_certificar_y_evaluar(p, op) -> bool:

@@ -211,6 +211,9 @@ export type ResenaPublica = {
 };
 
 export type Noticia = {
+  principal: boolean;
+  foco_x: number | null;
+  foco_y: number | null;
   id: number;
   titulo: string;
   contenido: string;

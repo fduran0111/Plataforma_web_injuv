@@ -1,13 +1,18 @@
 import Image, { type StaticImageData } from "next/image";
+import GraficaPortada, { type SeccionIlustrada } from "./GraficaPortada";
 import { cn } from "@/lib/format";
 
-type Tono = "foto" | "tinta" | "azul" | "ambar";
+type Tono = "foto" | "tinta" | "azul" | "ambar" | SeccionIlustrada;
 
 const FONDO: Record<Tono, string> = {
   foto: "bg-tinta text-papel",
   tinta: "bg-tinta text-papel",
   azul: "bg-brand text-white",
   ambar: "bg-ambar text-tinta",
+  biblioteca: "bg-linear-to-br from-ambar to-[#ffd58a] text-tinta",
+  oportunidades: "bg-linear-to-br from-brand-dark to-brand text-white",
+  organizaciones: "bg-linear-to-br from-[#104a44] to-[#186951] text-white",
+  noticias: "bg-linear-to-br from-[#842839] to-[#a33442] text-white",
 };
 
 const TEXTO: Record<Tono, string> = {
@@ -15,6 +20,10 @@ const TEXTO: Record<Tono, string> = {
   tinta: "text-papel/80",
   azul: "text-white/85",
   ambar: "text-tinta/75",
+  biblioteca: "text-tinta/90",
+  oportunidades: "text-white/90",
+  organizaciones: "text-white/90",
+  noticias: "text-white/90",
 };
 
 /**
@@ -44,6 +53,7 @@ export default function Portada({
   children?: React.ReactNode;
   compacta?: boolean;
 }) {
+  const ilustrada = tono === "oportunidades" || tono === "organizaciones" || tono === "noticias" || tono === "biblioteca";
   return (
     <>
       <section className={cn("relative overflow-clip", FONDO[tono])}>
@@ -61,8 +71,11 @@ export default function Portada({
             !!children && compacta && "pb-20 lg:pb-24",
           )}
         >
-          <div className="grid gap-x-8 gap-y-10 lg:grid-cols-12 lg:items-end">
-            <div className={cn(lado ? "lg:col-span-8" : "lg:col-span-10")}>
+          <div className={cn("relative grid gap-x-8 gap-y-10 lg:grid-cols-12 lg:items-end", ilustrada && "lg:items-center")}>
+            {ilustrada && <div className="pointer-events-none absolute -right-12 -top-12 w-36 opacity-[0.13] sm:w-48 lg:static lg:order-last lg:col-span-4 lg:w-full lg:opacity-100">
+              <GraficaPortada seccion={tono} />
+            </div>}
+            <div className={cn("relative", lado || ilustrada ? "lg:col-span-8" : "lg:col-span-10")}>
               <h1 className="font-display text-[clamp(2.75rem,1.3rem+5.2vw,6.5rem)] leading-[0.94] tracking-[-0.035em]">
                 {lineas.map((l) => (
                   <span key={l} className="linea">
@@ -71,8 +84,9 @@ export default function Portada({
                 ))}
               </h1>
               {texto && <p className={cn("hero-sigue mt-6 max-w-[52ch] text-lg sm:text-xl", TEXTO[tono])}>{texto}</p>}
+              {ilustrada && lado && <div className="hero-sigue mt-4">{lado}</div>}
             </div>
-            {lado && <div className="hero-sigue lg:col-span-4 lg:justify-self-end">{lado}</div>}
+            {!ilustrada && lado && <div className="hero-sigue lg:col-span-4 lg:justify-self-end">{lado}</div>}
           </div>
         </div>
       </section>

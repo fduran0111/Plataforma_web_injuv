@@ -16,14 +16,16 @@ from __future__ import annotations
 import mimetypes
 import os
 import secrets
+import shutil
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile, status
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 
 from injuv.config import STORAGE_DIR
 
@@ -134,6 +136,18 @@ def guardar_bytes(folder: str, name: str, data: bytes, content_type: str | None 
         (folder_path(folder) / name).write_bytes(data)
 
 
+def _guardar_archivo(folder: str, name: str, origen: BinaryIO, content_type: str | None = None) -> None:
+    """Como `guardar_bytes`, pero copia por bloques desde un archivo abierto."""
+    if r2_activo():
+        extra = {"ContentType": content_type or _mime(name)}
+        if _es_publica(folder):
+            extra["CacheControl"] = _CACHE_PUBLICO
+        _cliente().upload_fileobj(origen, _bucket(folder), _key(folder, name), ExtraArgs=extra)
+    else:
+        with (folder_path(folder) / name).open("wb") as destino:
+            shutil.copyfileobj(origen, destino)
+
+
 def leer_bytes(folder: str, filename: str | None) -> bytes | None:
     """Contenido de un archivo guardado, o None si no existe."""
     if not filename:
@@ -162,15 +176,19 @@ async def save_upload(
             f"Tipo de archivo no permitido. Permitidos: {', '.join(sorted(allowed))}",
         )
     max_bytes = max_mb * MB
-    # Se lee a lo más max_bytes + 1: nunca se carga en memoria más del límite.
-    data = await file.read(max_bytes + 1)
-    if len(data) > max_bytes:
+    # El archivo ya está en un temporal de Starlette (en disco si es grande): se mide y se copia
+    # por bloques, sin cargarlo completo en memoria.
+    origen = file.file
+    origen.seek(0, os.SEEK_END)
+    size = origen.tell()
+    origen.seek(0)
+    if size > max_bytes:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"El archivo supera el máximo de {max_mb} MB")
-    if not data:
+    if not size:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El archivo está vacío")
     name = f"{prefix}_{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(4)}{ext}"
-    guardar_bytes(folder, name, data, file.content_type)
-    return name, file.content_type, len(data)
+    await run_in_threadpool(_guardar_archivo, folder, name, origen, file.content_type)
+    return name, file.content_type, size
 
 
 def delete(folder: str, filename: str | None) -> None:
@@ -187,6 +205,14 @@ def delete(folder: str, filename: str | None) -> None:
         path.unlink(missing_ok=True)
 
 
+def _bloques(cuerpo: Any):
+    """Entrega el objeto de R2 por bloques de 1 MB y cierra la conexión al terminar."""
+    try:
+        yield from cuerpo.iter_chunks(MB)
+    finally:
+        cuerpo.close()
+
+
 def send(folder: str, filename: str | None, download_name: str | None = None) -> Response:
     """
     Respuesta HTTP con el archivo.
@@ -201,13 +227,14 @@ def send(folder: str, filename: str | None, download_name: str | None = None) ->
         cdn = url_publica(folder, filename)
         if cdn:
             return RedirectResponse(cdn, status_code=status.HTTP_307_TEMPORARY_REDIRECT, headers={"Cache-Control": "public, max-age=86400"})
-        data = leer_bytes(folder, filename)
-        if data is None:
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado")
-        headers = {"Cache-Control": "private, no-store"}
+        try:
+            objeto = _cliente().get_object(Bucket=_bucket(folder), Key=_key(folder, filename))
+        except Exception:  # noqa: BLE001 — NoSuchKey u otro error de R2: se trata como "no existe"
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado") from None
+        headers = {"Cache-Control": "private, no-store", "Content-Length": str(objeto["ContentLength"])}
         if download_name:
             headers["Content-Disposition"] = f"attachment; filename*=utf-8''{quote(download_name)}"
-        return Response(data, media_type=_mime(download_name or filename), headers=headers)
+        return StreamingResponse(_bloques(objeto["Body"]), media_type=_mime(download_name or filename), headers=headers)
 
     path = resolve(folder, filename)
     if not path:
