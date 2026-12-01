@@ -4,9 +4,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from injuv.api.deps import AdminUser, CurrentUser, DbSession, OptionalUser, OwnOrganization, es_admin_organizacion
 from injuv.db.models import AcademiaDocumento, BibliotecaDocumento, BibliotecaTematica, Oportunidad, Organizacion, Postulacion
@@ -46,7 +46,14 @@ def tematicas(db: DbSession) -> list[dict[str, Any]]:
 
 
 @router.get("/biblioteca/documentos")
-def biblioteca(db: DbSession, tematica_id: int | None = None, q: str | None = None) -> list[dict[str, Any]]:
+def biblioteca(
+    db: DbSession,
+    response: Response,
+    tematica_id: int | None = None,
+    q: str | None = None,
+    limite: int = Query(200, ge=1, le=200),
+    desde: int = Query(0, ge=0),
+) -> list[dict[str, Any]]:
     stmt = (
         select(BibliotecaDocumento, BibliotecaTematica.nombre)
         .outerjoin(BibliotecaTematica, BibliotecaTematica.id == BibliotecaDocumento.tematica_id)
@@ -57,11 +64,20 @@ def biblioteca(db: DbSession, tematica_id: int | None = None, q: str | None = No
         stmt = stmt.where(BibliotecaDocumento.tematica_id == tematica_id)
     if q:
         stmt = stmt.where(BibliotecaDocumento.nombre_archivo.ilike(f"%{q}%"))
+    response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+    stmt = stmt.order_by(BibliotecaDocumento.id.desc()).limit(limite).offset(desde)
     return [serializers.documento(d, "biblioteca", {"tematica_nombre": t}) for d, t in db.execute(stmt).all()]
 
 
 @router.get("/academia/documentos")
-def academia(db: DbSession, user: CurrentUser, categoria: str | None = None, oportunidad_id: int | None = None) -> list[dict[str, Any]]:
+def academia(
+    db: DbSession,
+    user: CurrentUser,
+    categoria: str | None = None,
+    oportunidad_id: int | None = None,
+    limite: int = Query(200, ge=1, le=200),
+    desde: int = Query(0, ge=0),
+) -> list[dict[str, Any]]:
     stmt = select(AcademiaDocumento).where(
         AcademiaDocumento.estado == "aprobado", AcademiaDocumento.oportunidad_id.in_(_selecciones(user.id))
     ).order_by(AcademiaDocumento.created_at.desc())
@@ -69,7 +85,7 @@ def academia(db: DbSession, user: CurrentUser, categoria: str | None = None, opo
         stmt = stmt.where(AcademiaDocumento.oportunidad_id == oportunidad_id)
     if categoria:
         stmt = stmt.where(AcademiaDocumento.categoria == categoria)
-    return _academia_con_org(db, stmt)
+    return _academia_con_org(db, stmt.order_by(AcademiaDocumento.id.desc()).limit(limite).offset(desde))
 
 
 def _selecciones(usuario_id: int):

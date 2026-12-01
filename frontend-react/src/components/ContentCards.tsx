@@ -1,5 +1,6 @@
 import { ArrowUpRight, Download, FileText, Newspaper, PlayCircle } from "lucide-react";
 import Link from "next/link";
+import FotoNoticia from "@/components/FotoNoticia";
 import { Avatar, Badge, Recorte, Stars } from "@/components/ui";
 import { fileUrl } from "@/lib/api";
 import { CATEGORIAS_ACADEMIA } from "@/lib/constants";
@@ -17,12 +18,7 @@ export function NoticiaCard({ n }: { n: Noticia }) {
           {/* El zoom de entrada (scroll) y el del hover van en capas distintas para no pisarse */}
           <div className="persiana-zoom absolute inset-0">
             {n.imagen ? (
-              <>
-                {/* eslint-disable-next-line @next/next/no-img-element -- relleno ambiental de la misma foto */}
-                <img aria-hidden src={fileUrl.noticia(n.imagen)} alt="" className="noticia-imagen absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-xl saturate-150" />
-                {/* eslint-disable-next-line @next/next/no-img-element -- imagen servida por la API */}
-                <img src={fileUrl.noticia(n.imagen)} alt="" className="noticia-imagen relative h-full w-full object-contain" />
-              </>
+              <FotoNoticia src={fileUrl.noticia(n.imagen)} x={n.foco_x} y={n.foco_y} className="noticia-imagen" />
             ) : (
               <div className="noticia-imagen relative h-full bg-brand-soft">
                 <Newspaper aria-hidden strokeWidth={1.25} className="pointer-events-none absolute -bottom-6 -right-4 h-32 w-32 -rotate-12 text-brand/15" />

@@ -4,8 +4,8 @@ import { ArrowUpRight, Building2, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import Portada from "@/components/public/Portada";
-import { Avatar, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
-import { useApi } from "@/hooks/useApi";
+import { Avatar, Button, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
+import { useListado } from "@/hooks/useListado";
 import { fileUrl } from "@/lib/api";
 import { REGIONES } from "@/lib/constants";
 import type { Organizacion } from "@/lib/types";
@@ -70,12 +70,12 @@ export default function OrganizacionesPage() {
   const [q, setQ] = useState("");
   const [region, setRegion] = useState("");
   const query = useDeferredValue(new URLSearchParams({ ...(q && { q }), ...(region && { region }) }).toString());
-  const { data, loading, error, reload } = useApi<Organizacion[]>(`/organizaciones${query ? `?${query}` : ""}`);
+  const { data, total, hayMas, loading, cargandoMas, error, reload, verMas } = useListado<Organizacion>(`/organizaciones${query ? `?${query}` : ""}`, 12, 0, true);
 
   return (
     <>
       <Portada
-        tono="tinta"
+        tono="organizaciones"
         compacta
         lineas={["Organizaciones"]}
         texto="Conoce a quienes organizan los voluntariados y descubre en qué lugares y causas participan."
@@ -94,7 +94,7 @@ export default function OrganizacionesPage() {
         {loading && !data && <Spinner />}
         {data && (
           <h2 className="mb-8 font-display text-[clamp(1.75rem,1.2rem+1.8vw,2.75rem)] leading-[1.05] tracking-[-0.025em] text-fg">
-            <span className="tabular-nums">{data.length}</span> {data.length === 1 ? "organización" : "organizaciones"}
+            <span className="tabular-nums">{total}</span> {total === 1 ? "organización" : "organizaciones"}
             {region ? ` en ${region}` : " en todo Chile"}
           </h2>
         )}
@@ -102,6 +102,12 @@ export default function OrganizacionesPage() {
         {!!data?.length && (
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {data.map((o) => <TarjetaOrganizacion key={o.id} o={o} />)}
+          </div>
+        )}
+        {hayMas && (
+          <div className="mt-10 flex flex-col items-center gap-3">
+            <p className="text-sm text-fg-muted tabular-nums">Mostrando {data?.length} de {total}</p>
+            <Button variant="outline" size="lg" loading={cargandoMas} onClick={verMas}>Ver más organizaciones</Button>
           </div>
         )}
       </div>

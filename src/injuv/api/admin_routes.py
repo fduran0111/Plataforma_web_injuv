@@ -6,10 +6,10 @@ import io
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import extract, func, select
+from sqlalchemy import extract, func, or_, select
 
 from injuv.api.deps import AdminUser, DbSession
 from injuv.db.models import (
@@ -108,12 +108,34 @@ def estadisticas(db: DbSession, _: AdminUser, anio: int | None = None) -> dict[s
 
 
 @router.get("/usuarios")
-def usuarios(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
-    todas = list(db.scalars(select(Organizacion)))
+def usuarios(
+    db: DbSession,
+    _: AdminUser,
+    response: Response,
+    q: str | None = None,
+    rol: Literal["user", "organizacion", "admin"] | None = None,
+    limite: int = Query(200, ge=1, le=200),
+    desde: int = Query(0, ge=0),
+) -> list[dict[str, Any]]:
+    stmt = select(Usuario).order_by(Usuario.created_at.desc().nullslast(), Usuario.id.desc())
+    if q and q.strip():
+        texto = f"%{q.strip()}%"
+        rut = q.replace(".", "").replace("-", "").strip()
+        stmt = stmt.where(or_(
+            (func.coalesce(Usuario.nombre, "") + " " + func.coalesce(Usuario.apellido, "")).ilike(texto),
+            Usuario.email.ilike(texto),
+            *([Usuario.rut.ilike(f"%{rut}%")] if rut else []),
+        ))
+    if rol:
+        # Igual que `normalize_role`: todo lo que no es organización ni admin cuenta como voluntario.
+        rol_real = func.lower(func.trim(func.coalesce(Usuario.rol, "user")))
+        stmt = stmt.where(rol_real == rol if rol != "user" else rol_real.not_in(("organizacion", "admin")))
+    response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+    todas = db.execute(select(Organizacion.id, Organizacion.nombre, Organizacion.id_usuario_org)).all()
     duenos = {o.id_usuario_org: o for o in todas if o.id_usuario_org}
     por_id = {o.id: o for o in todas}
     result = []
-    for u in db.scalars(select(Usuario).order_by(Usuario.created_at.desc().nullslast(), Usuario.id.desc())):
+    for u in db.scalars(stmt.limit(limite).offset(desde)):
         data = serializers.usuario(u)
         org, rol_org = duenos.get(u.id), "admin"
         if not org and u.organizacion_afiliada:
@@ -236,11 +258,10 @@ def solicitudes(db: DbSession, _: AdminUser, estado: str | None = None) -> list[
     stmt = select(SolicitudOrganizacion).order_by(SolicitudOrganizacion.created_at.desc())
     if estado:
         stmt = stmt.where(SolicitudOrganizacion.estado == estado)
-    result = []
-    for s in db.scalars(stmt):
-        revisor = db.get(Usuario, s.revisado_por_admin_id) if s.revisado_por_admin_id else None
-        result.append(serializers.solicitud(s, db.get(Usuario, s.id_usuario_org), revisor))
-    return result
+    lista = db.scalars(stmt).all()
+    ids = {i for s in lista for i in (s.id_usuario_org, s.revisado_por_admin_id) if i}
+    personas = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_(ids)))} if ids else {}
+    return [serializers.solicitud(s, personas.get(s.id_usuario_org), personas.get(s.revisado_por_admin_id)) for s in lista]
 
 
 @router.patch("/solicitudes/{solicitud_id}")

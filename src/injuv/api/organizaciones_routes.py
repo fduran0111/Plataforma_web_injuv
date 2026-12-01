@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import and_, func, or_, select
 
@@ -95,7 +95,14 @@ def _resenas(db: DbSession, org_id: int, solo_publicas: bool) -> list[dict[str, 
 
 
 @router.get("")
-def listar(db: DbSession, q: str | None = None, region: str | None = None) -> list[dict[str, Any]]:
+def listar(
+    db: DbSession,
+    response: Response,
+    q: str | None = None,
+    region: str | None = None,
+    limite: int = Query(200, ge=1, le=200),
+    desde: int = Query(0, ge=0),
+) -> list[dict[str, Any]]:
     counts = (
         select(Oportunidad.organizacion_id, func.count(Oportunidad.id).label("n"))
         .group_by(Oportunidad.organizacion_id)
@@ -110,6 +117,8 @@ def listar(db: DbSession, q: str | None = None, region: str | None = None) -> li
         stmt = stmt.where(or_(Organizacion.nombre.ilike(f"%{q}%"), Organizacion.area_trabajo.ilike(f"%{q}%")))
     if region:
         stmt = stmt.where(Organizacion.region.ilike(f"%{region}%"))
+    response.headers["X-Total-Count"] = str(db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())))
+    stmt = stmt.order_by(Organizacion.id).limit(limite).offset(desde)
     return [serializers.organizacion(o, n) for o, n in db.execute(stmt).all()]
 
 
@@ -238,8 +247,12 @@ async def subir_certificacion(
 
 @router.delete("/mia/certificaciones/{archivo}")
 def eliminar_certificacion(archivo: str, db: DbSession, org: OwnOrganization) -> dict[str, Any]:
+    actuales = org.certificacion or []
+    restantes = [c for c in actuales if not (isinstance(c, dict) and c.get("archivo") == archivo)]
+    if len(restantes) == len(actuales):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Certificación no encontrada")
     files.delete(CERT_FOLDER, archivo)
-    org.certificacion = [c for c in (org.certificacion or []) if not (isinstance(c, dict) and c.get("archivo") == archivo)]
+    org.certificacion = restantes
     db.commit()
     return _detalle(db, org)
 

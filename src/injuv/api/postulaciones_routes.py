@@ -76,6 +76,8 @@ def _exigir_fin_de_ciclo(p: Postulacion, op: Oportunidad, accion: str) -> None:
 @router.put("/{postulacion_id}/declinar")
 def declinar(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, _ = _own(db, postulacion_id, user)
+    if p.estado == "No seleccionado":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La organización ya cerró esta postulación")
     p.estado = ESTADO_DECLINADA
     return _touch_and_return(db, p)
 

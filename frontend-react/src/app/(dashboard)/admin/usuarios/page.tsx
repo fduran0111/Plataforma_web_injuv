@@ -1,10 +1,11 @@
 "use client";
 
-import { Download, Search, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, Search, Trash2 } from "lucide-react";
+import { useDeferredValue, useState } from "react";
 import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, Modal, PageHeader, Select, Spinner } from "@/components/ui";
 import FilasAnimadas from "@/components/admin/FilasAnimadas";
 import { useApi } from "@/hooks/useApi";
+import { useListado } from "@/hooks/useListado";
 import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
 import { ROL_LABEL } from "@/lib/constants";
 import { formatDate, formatRut, fullName } from "@/lib/format";
@@ -12,12 +13,13 @@ import type { Organizacion, Rol, Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { useToast } from "@/providers/ToastProvider";
 
+const POR_PAGINA = 7;
+
 const ROL_TONE: Record<Rol, "blue" | "amber" | "red"> = { user: "blue", organizacion: "amber", admin: "red" };
 
 export default function AdminUsuariosPage() {
   const toast = useToast();
   const { user: me } = useAuth();
-  const { data, loading, error, reload } = useApi<Usuario[]>("/admin/usuarios");
   const orgs = useApi<Organizacion[]>("/admin/organizaciones");
   const [q, setQ] = useState("");
   const [rolFiltro, setRolFiltro] = useState("");
@@ -27,14 +29,11 @@ export default function AdminUsuariosPage() {
   const [deleting, setDeleting] = useState<Usuario | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const lista = useMemo(() => {
-    const texto = q.trim().toLowerCase();
-    return (data ?? []).filter(
-      (u) =>
-        (!rolFiltro || u.rol === rolFiltro) &&
-        (!texto || [fullName(u), u.email, u.rut].some((v) => v.toLowerCase().includes(texto))),
-    );
-  }, [data, q, rolFiltro]);
+  const [pagina, setPagina] = useState(0);
+  const filtros = useDeferredValue(new URLSearchParams({ ...(q.trim() && { q: q.trim() }), ...(rolFiltro && { rol: rolFiltro }) }).toString());
+  const { data, total, loading, error, reload } = useListado<Usuario>(`/admin/usuarios${filtros ? `?${filtros}` : ""}`, POR_PAGINA, pagina * POR_PAGINA);
+  const lista = data ?? [];
+  const paginas = Math.max(1, Math.ceil(total / POR_PAGINA));
 
   function abrirRol(u: Usuario) {
     setRolModal(u);
@@ -67,7 +66,9 @@ export default function AdminUsuariosPage() {
       await apiFetch(`/admin/usuarios/${deleting.id}`, { method: "DELETE" });
       toast("Usuario eliminado");
       setDeleting(null);
-      reload();
+      // Si era la última cuenta de la página, se vuelve a la anterior (eso ya recarga).
+      if (lista.length === 1 && pagina > 0) setPagina(pagina - 1);
+      else reload();
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -79,7 +80,7 @@ export default function AdminUsuariosPage() {
     <>
       <PageHeader
         title="Usuarios"
-        description={`${data?.length ?? 0} cuentas registradas en la plataforma.`}
+        description={filtros ? `${total} ${total === 1 ? "cuenta coincide" : "cuentas coinciden"} con la búsqueda.` : `${total} cuentas registradas en la plataforma.`}
         actions={
           <Button variant="outline" onClick={() => downloadFile("/admin/usuarios/exportar", "usuarios.csv")}>
             <Download className="h-4 w-4" /> Exportar CSV
@@ -89,9 +90,9 @@ export default function AdminUsuariosPage() {
       <div className="mb-5 grid gap-3 sm:grid-cols-[2fr_1fr]">
         <div className="relative">
           <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-muted" />
-          <Input placeholder="Buscar por nombre, correo o RUT…" className="pl-10" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input placeholder="Buscar por nombre, correo o RUT…" className="pl-10" value={q} onChange={(e) => { setQ(e.target.value); setPagina(0); }} />
         </div>
-        <Select value={rolFiltro} onChange={(e) => setRolFiltro(e.target.value)} options={["user", "organizacion", "admin"].map((r) => ({ value: r, label: ROL_LABEL[r] }))} placeholder="Todos los roles" />
+        <Select value={rolFiltro} onChange={(e) => { setRolFiltro(e.target.value); setPagina(0); }} options={["user", "organizacion", "admin"].map((r) => ({ value: r, label: ROL_LABEL[r] }))} placeholder="Todos los roles" />
       </div>
 
       {error && <ErrorState message={error} onRetry={reload} />}
@@ -153,6 +154,19 @@ export default function AdminUsuariosPage() {
             ))}
           </FilasAnimadas>
         </Card>
+      )}
+      {paginas > 1 && (
+        <nav aria-label="Páginas de usuarios" className="mt-5 flex items-center justify-between gap-3">
+          <Button variant="outline" size="sm" disabled={pagina === 0 || loading} onClick={() => setPagina(pagina - 1)}>
+            <ChevronLeft className="h-4 w-4" /> Anterior
+          </Button>
+          <p className="text-sm text-fg-muted tabular-nums" aria-live="polite">
+            Página {pagina + 1} de {paginas}
+          </p>
+          <Button variant="outline" size="sm" disabled={pagina + 1 >= paginas || loading} onClick={() => setPagina(pagina + 1)}>
+            Siguiente <ChevronRight className="h-4 w-4" />
+          </Button>
+        </nav>
       )}
 
       <Modal

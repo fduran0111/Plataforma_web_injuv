@@ -93,6 +93,13 @@ export async function apiFetch<T>(
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
 
+/** Una página de un listado: los elementos y el total que informa la API en `X-Total-Count`. */
+export async function apiPagina<T>(path: string): Promise<{ items: T[]; total: number }> {
+  const res = await request(path);
+  const items = (await res.json()) as T[];
+  return { items, total: Number(res.headers.get("X-Total-Count") ?? items.length) };
+}
+
 /** Archivo autenticado como blob (para procesarlo en el navegador). */
 export async function apiBlob(path: string): Promise<Blob> {
   return (await request(path)).blob();

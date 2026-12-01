@@ -130,12 +130,7 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
 def emitir_certificados_de_terminados(db: DbSession) -> None:
     """Emite los certificados pendientes de todos los voluntariados que ya terminaron."""
     ops = db.scalars(
-        select(Oportunidad).where(
-            or_(
-                Oportunidad.fecha_fin_voluntariado <= date.today(),
-                and_(Oportunidad.fecha_fin_voluntariado.is_(None), Oportunidad.estado == "cerrada"),
-            )
-        )
+        select(Oportunidad).where(Oportunidad.fecha_fin_voluntariado <= date.today())
     ).all()
     for op in ops:
         emitir_certificados_pendientes(db, op)
