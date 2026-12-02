@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, ChevronDown, LayoutDashboard, LogOut, Shield, User } from "lucide-react";
+import { Building2, ChevronDown, HeartHandshake, LayoutDashboard, LogOut, Shield, User } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -27,6 +27,7 @@ export default function UserMenu() {
   const name = fullName(user);
   const links = [
     { href: "/perfil", label: "Mi perfil", icon: User, show: true },
+    { href: "/perfil/voluntariados", label: "Mis voluntariados", icon: HeartHandshake, show: true },
     { href: "/organizacion", label: "Panel de organización", icon: Building2, show: !!user.organizacion },
     { href: "/admin", label: "Administración", icon: Shield, show: user.rol === "admin" },
   ].filter((l) => l.show);

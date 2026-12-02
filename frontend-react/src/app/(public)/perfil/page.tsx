@@ -1,13 +1,12 @@
 "use client";
 
-import { ArrowLeft, Award, Building2, Download, FileCheck2, HeartHandshake, Mail, MapPin, Pencil, Phone, Star } from "lucide-react";
+import { ArrowLeft, ArrowRight, Award, Building2, Download, FileCheck2, HeartHandshake, Mail, MapPin, Pencil, Phone, Star } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import RequireAuth from "@/components/RequireAuth";
 import DatosTab from "@/components/perfil/DatosTab";
 import DocumentosTab from "@/components/perfil/DocumentosTab";
-import PostulacionesTab from "@/components/perfil/PostulacionesTab";
 import { Avatar, Badge, Button, Card, Spinner, Stars } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
 import { downloadFile, fileUrl } from "@/lib/api";
@@ -222,12 +221,26 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          <div>
-            <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">
-              <HeartHandshake className="h-5 w-5 text-fg-muted" /> Experiencia de voluntariado
-            </h2>
-            <PostulacionesTab user={user} />
-          </div>
+          <Link href="/perfil/voluntariados" className="group block">
+            <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
+                <HeartHandshake className="h-6 w-6" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-lg font-semibold text-fg">Experiencia de voluntariado</span>
+                <span className="mt-0.5 block text-sm text-fg-muted">
+                  {loading && !postulaciones
+                    ? "Cargando postulaciones…"
+                    : lista.length
+                      ? `${lista.length} postulación${lista.length === 1 ? "" : "es"} · ${proyectos} seleccionada${proyectos === 1 ? "" : "s"}`
+                      : "Aún no has postulado a ningún voluntariado."}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-brand transition-transform group-hover:translate-x-1">
+                Ver mis voluntariados <ArrowRight className="h-4 w-4" />
+              </span>
+            </Card>
+          </Link>
 
           <Card className="p-6">
             <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">

@@ -1,11 +1,11 @@
 "use client";
 
-import { Award, Camera, ImageIcon, Plus, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
-import { Alert, Avatar, Button, Card, ErrorState, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
+import { Award, Camera, Expand, FileCheck2, ImageIcon, Plus, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Avatar, Badge, Button, Card, ErrorState, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiFetch, fileUrl } from "@/lib/api";
+import { apiBlob, apiFetch, fileUrl } from "@/lib/api";
 import { AREAS_VOLUNTARIADO } from "@/lib/constants";
 import type { Organizacion } from "@/lib/types";
 import { useApi } from "@/hooks/useApi";
@@ -34,6 +34,37 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
   const [uploading, setUploading] = useState(false);
   const [deletingCert, setDeletingCert] = useState<string | null>(null);
   const [nuevaRed, setNuevaRed] = useState("");
+  const plantillaRef = useRef<HTMLInputElement>(null);
+  const [plantillaBusy, setPlantillaBusy] = useState(false);
+  const [plantillaPreview, setPlantillaPreview] = useState<string | null>(null);
+  const [plantillaPdf, setPlantillaPdf] = useState<string | null>(null);
+
+  useEffect(() => {
+    const urls: string[] = [];
+    let vivo = true;
+    const cargar = async () => {
+      if (!form.tiene_plantilla_certificado) return;
+      try {
+        const [png, pdf] = await Promise.all([
+          apiBlob("/organizaciones/mia/plantilla-certificado/vista-previa.png"),
+          apiBlob("/organizaciones/mia/plantilla-certificado/vista-previa"),
+        ]);
+        if (!vivo) return;
+        const urlPng = URL.createObjectURL(png);
+        const urlPdf = URL.createObjectURL(pdf);
+        urls.push(urlPng, urlPdf);
+        setPlantillaPreview(urlPng);
+        setPlantillaPdf(urlPdf);
+      } catch {
+        /* sin vista previa */
+      }
+    };
+    cargar();
+    return () => {
+      vivo = false;
+      for (const u of urls) URL.revokeObjectURL(u);
+    };
+  }, [form.tiene_plantilla_certificado, form.plantilla_certificado_version]);
 
   const set = (k: keyof Organizacion) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) =>
     setForm((f) => (f ? { ...f, [k]: e.target.value } : f));
@@ -170,6 +201,42 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
     }
   }
 
+  async function subirPlantilla(file: File | undefined) {
+    if (plantillaRef.current) plantillaRef.current.value = "";
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".pdf") || file.size > 10 * 1024 * 1024) {
+      toast("Solo PDF, máx. 10 MB", "error");
+      return;
+    }
+    setPlantillaBusy(true);
+    try {
+      const body = new FormData();
+      body.append("archivo", file);
+      const updated = await apiFetch<Organizacion>("/organizaciones/mia/plantilla-certificado", { method: "POST", body });
+      onSaved(updated);
+      setForm(updated);
+      toast("Plantilla de certificado actualizada");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setPlantillaBusy(false);
+    }
+  }
+
+  async function eliminarPlantilla() {
+    setPlantillaBusy(true);
+    try {
+      const updated = await apiFetch<Organizacion>("/organizaciones/mia/plantilla-certificado", { method: "DELETE" });
+      onSaved(updated);
+      setForm(updated);
+      toast("Plantilla eliminada: se usará el certificado estándar INJUV");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setPlantillaBusy(false);
+    }
+  }
+
   async function eliminarCertificacion(archivo: string) {
     setDeletingCert(archivo);
     try {
@@ -285,6 +352,68 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
               </Button>
             </div>
           </Card>
+          <Card className="p-6">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-semibold text-fg">Certificado de participación</h3>
+                <p className="mt-1 text-xs text-fg-muted">El diseño del PDF que recibe cada voluntario al terminar.</p>
+              </div>
+              <Badge tone={form.tiene_plantilla_certificado ? "blue" : "neutral"}>
+                {form.tiene_plantilla_certificado ? "Plantilla propia" : "Estándar INJUV"}
+              </Badge>
+            </div>
+            {form.tiene_plantilla_certificado ? (
+              <>
+                <div className="group/previa recorte relative mt-4 aspect-[297/210] border-[1.5px] border-tinta/15 bg-tinta/5">
+                  {plantillaPreview ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={plantillaPreview} alt="Vista previa del certificado con tu plantilla" className="h-full w-full object-contain" />
+                      <button
+                        type="button"
+                        onClick={() => plantillaPdf && window.open(plantillaPdf, "_blank", "noopener")}
+                        className="absolute inset-0 flex items-center justify-center gap-2 bg-tinta/60 text-sm font-semibold text-papel opacity-0 outline-none transition-opacity duration-200 ease-[var(--ease-out)] hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+                      >
+                        <Expand className="h-4 w-4" /> Ver más de cerca
+                      </button>
+                    </>
+                  ) : (
+                    <div className="flex h-full items-center justify-center gap-2 text-xs text-fg-muted">
+                      <Spinner /> Cargando vista previa…
+                    </div>
+                  )}
+                </div>
+                <p className="mt-2 text-xs text-fg-muted">Vista previa con datos de ejemplo. Así quedará el certificado de cada voluntario.</p>
+              </>
+            ) : (
+              <div className="mt-4 rounded-lg bg-page p-4 text-xs leading-relaxed text-fg-secondary">
+                <p className="mb-2 font-semibold text-fg">Especificaciones de la plantilla</p>
+                <ul className="list-disc space-y-1 pl-4">
+                  <li><strong>PDF</strong> de una página, máximo 10 MB.</li>
+                  <li>Hoja <strong>horizontal</strong> (A4 o carta apaisada).</li>
+                  <li>Diseño completo: logo, marco, firmas y textos fijos de tu organización.</li>
+                  <li><strong>Deja libre la zona central</strong> (del 40% al 70% del alto): ahí la plataforma estampa el nombre del voluntario, su RUT, el voluntariado y las horas.</li>
+                </ul>
+              </div>
+            )}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <input ref={plantillaRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => subirPlantilla(e.target.files?.[0])} />
+              <Button size="sm" variant="secondary" loading={plantillaBusy} onClick={() => plantillaRef.current?.click()}>
+                <Upload className="h-4 w-4" /> {form.tiene_plantilla_certificado ? "Cambiar plantilla" : "Subir plantilla PDF"}
+              </Button>
+              {form.tiene_plantilla_certificado && (
+                <Button size="sm" variant="ghost" loading={plantillaBusy} onClick={eliminarPlantilla}>
+                  <Trash2 className="h-4 w-4" /> Quitar
+                </Button>
+              )}
+            </div>
+            {!form.tiene_plantilla_certificado && (
+              <p className="mt-3 flex items-start gap-1.5 text-xs text-fg-muted">
+                <FileCheck2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                Sin plantilla, al emitir se usa el certificado estándar INJUV. En la ficha de cada postulante también puedes subir un PDF puntual.
+              </p>
+            )}
+          </Card>
         </div>
 
         <Card className="h-fit p-6 sm:p-8">
@@ -371,6 +500,7 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
           </div>
         </Card>
       </form>
+
     </>
   );
 }

@@ -120,7 +120,7 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
             "certificado",
             "Tu certificado está listo",
             f"Ya puedes descargar tu certificado de «{op.titulo}» desde tu perfil.",
-            "/perfil",
+            "/perfil/voluntariados",
         )
     if emitidos:
         db.commit()
