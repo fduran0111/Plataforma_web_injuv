@@ -28,50 +28,24 @@ function AsistenciaText({ label, value }: { label: string; value: Asistencia }) 
   );
 }
 
-export default function PostulacionesTab({ user }: { user: Usuario }) {
-  const toast = useToast();
-  const { data, loading, error, reload, setData } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
-  const [declining, setDeclining] = useState<PostulacionUsuario | null>(null);
-  const [reviewing, setReviewing] = useState<PostulacionUsuario | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const update = (p: PostulacionUsuario) => setData((prev) => (prev ?? []).map((x) => (x.id === p.id ? { ...x, ...p } : x)));
-
-  async function run(action: () => Promise<PostulacionUsuario>, okMessage?: string) {
-    setBusy(true);
-    try {
-      const updated = await action();
-      update(updated);
-      if (okMessage) toast(okMessage);
-      return true;
-    } catch (e) {
-      toast((e as Error).message, "error");
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (loading && !data) return <Spinner />;
-  if (error) return <ErrorState message={error} onRetry={reload} />;
-  if (!data?.length)
-    return (
-      <EmptyState
-        icon={ClipboardList}
-        title="Aún no has postulado"
-        description="Explora los voluntariados abiertos y súmate a una causa."
-        action={<LinkButton href="/oportunidades">Ver oportunidades</LinkButton>}
-      />
-    );
-
+export function TarjetaPostulacion({
+  p,
+  busy,
+  onAccion,
+  onDeclin,
+  onReview,
+}: {
+  p: PostulacionUsuario;
+  busy: boolean;
+  onAccion: (action: () => Promise<PostulacionUsuario>, okMessage?: string) => Promise<boolean>;
+  onDeclin: (p: PostulacionUsuario) => void;
+  onReview: (p: PostulacionUsuario) => void;
+}) {
+  const seleccionado = p.estado === "Seleccionado";
+  const finalizada = p.estado === "No seleccionado" || p.estado === "Declinada por usuario";
+  const motivo = p.motivo_no_seleccion_otro || p.motivo_no_seleccion;
   return (
-    <div className="space-y-4">
-      {data.map((p) => {
-        const seleccionado = p.estado === "Seleccionado";
-        const finalizada = p.estado === "No seleccionado" || p.estado === "Declinada por usuario";
-        const motivo = p.motivo_no_seleccion_otro || p.motivo_no_seleccion;
-        return (
-          <Card key={p.id} className="p-5 sm:p-6">
+          <Card className="p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <Link href={`/oportunidades/${p.oportunidad_id}`} className="font-semibold text-fg hover:text-brand">
@@ -106,7 +80,7 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
                     <Button
                       size="sm"
                       loading={busy}
-                      onClick={() => run(() => apiFetch(`/postulaciones/${p.id}/confirmacion`, { method: "PUT", body: { estado_confirmacion: "Confirmado" } }), "¡Participación confirmada!")}
+                      onClick={() => onAccion(() => apiFetch(`/postulaciones/${p.id}/confirmacion`, { method: "PUT", body: { estado_confirmacion: "Confirmado" } }), "¡Participación confirmada!")}
                     >
                       Confirmar participación
                     </Button>
@@ -114,7 +88,7 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
                       size="sm"
                       variant="outline"
                       loading={busy}
-                      onClick={() => run(() => apiFetch(`/postulaciones/${p.id}/confirmacion`, { method: "PUT", body: { estado_confirmacion: "No confirmado" } }))}
+                      onClick={() => onAccion(() => apiFetch(`/postulaciones/${p.id}/confirmacion`, { method: "PUT", body: { estado_confirmacion: "No confirmado" } }))}
                     >
                       No puedo participar
                     </Button>
@@ -175,7 +149,7 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
                 </Badge>
               )}
               {p.puede_certificar_y_evaluar ? (
-                <Button size="sm" variant="outline" onClick={() => setReviewing(p)}>
+                <Button size="sm" variant="outline" onClick={() => onReview(p)}>
                   <MessageSquareQuote className="h-4 w-4" /> {p.resena_usuario ? "Editar reseña" : "Dejar reseña"}
                 </Button>
               ) : (
@@ -185,15 +159,45 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
                 )
               )}
               {!finalizada && !seleccionado && (
-                <Button size="sm" variant="ghost" className="text-red-600" onClick={() => setDeclining(p)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="border-red-200 text-red-600 hover:border-red-300 hover:bg-red-50"
+                  onClick={() => onDeclin(p)}
+                >
                   <X className="h-4 w-4" /> Retirar postulación
                 </Button>
               )}
             </div>
           </Card>
-        );
-      })}
+  );
+}
 
+export function usePostulacionesAcciones(setData: (updater: (prev: PostulacionUsuario[] | undefined) => PostulacionUsuario[]) => void) {
+  const toast = useToast();
+  const [declining, setDeclining] = useState<PostulacionUsuario | null>(null);
+  const [reviewing, setReviewing] = useState<PostulacionUsuario | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const update = (p: PostulacionUsuario) => setData((prev) => (prev ?? []).map((x) => (x.id === p.id ? { ...x, ...p } : x)));
+
+  async function run(action: () => Promise<PostulacionUsuario>, okMessage?: string) {
+    setBusy(true);
+    try {
+      const updated = await action();
+      update(updated);
+      if (okMessage) toast(okMessage);
+      return true;
+    } catch (e) {
+      toast((e as Error).message, "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const modales = (
+    <>
       <ConfirmModal
         open={!!declining}
         onClose={() => setDeclining(null)}
@@ -227,6 +231,35 @@ export default function PostulacionesTab({ user }: { user: Usuario }) {
           if (ok) setReviewing(null);
         }}
       />
+    </>
+  );
+
+  return { busy, run, modales, setDeclining, setReviewing };
+}
+
+export default function PostulacionesTab({ user }: { user: Usuario }) {
+  const { data, loading, error, reload, setData } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
+  const { busy, run, modales, setDeclining, setReviewing } = usePostulacionesAcciones(setData);
+
+  if (loading && !data) return <Spinner />;
+  if (error) return <ErrorState message={error} onRetry={reload} />;
+  if (!data?.length)
+    return (
+      <EmptyState
+        icon={ClipboardList}
+        title="Aún no has postulado"
+        description="Explora los voluntariados abiertos y súmate a una causa."
+        action={<LinkButton href="/oportunidades">Ver oportunidades</LinkButton>}
+      />
+    );
+
+  return (
+    <div className="space-y-4">
+      {data.map((p) => (
+        <TarjetaPostulacion key={p.id} p={p} busy={busy} onAccion={run} onDeclin={setDeclining} onReview={setReviewing} />
+      ))}
+
+      {modales}
       {user.organizacion && (
         <Alert tone="blue" className="flex items-center gap-2">
           <Handshake className="h-4 w-4" /> También administras una organización —{" "}
