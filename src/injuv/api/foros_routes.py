@@ -126,8 +126,9 @@ def listar_mensajes(oportunidad_id: int, db: DbSession, user: CurrentUser, canal
 def publicar(oportunidad_id: int, body: MensajeBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
     org, staff = _acceso(db, op, user)
-    if body.canal == "anuncios" and not staff:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores pueden publicar anuncios")
+    # Foro de solo lectura para voluntarios: publican únicamente tutores y la organización.
+    if not staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores pueden publicar en este foro")
     m = ForoMensaje(oportunidad_id=op.id, canal=body.canal, autor_id=user.id, texto=body.texto.strip(), created_at=datetime.now())
     db.add(m)
     if body.canal == "anuncios":
