@@ -22,10 +22,18 @@ BIBLIOTECA_MB, ACADEMIA_MB = 25, 500
 
 
 def _academia_con_org(db: DbSession, docs_stmt) -> list[dict[str, Any]]:
-    rows = db.execute(docs_stmt.add_columns(Organizacion.nombre).outerjoin(
+    rows = db.execute(docs_stmt.add_columns(Organizacion.nombre, Oportunidad.titulo).outerjoin(
         Organizacion, Organizacion.id == AcademiaDocumento.organizacion_id
+    ).outerjoin(
+        Oportunidad, Oportunidad.id == AcademiaDocumento.oportunidad_id
     )).all()
-    return [serializers.documento(d, "academia", {"organizacion_nombre": nombre or "INJUV"}) for d, nombre in rows]
+    return [
+        serializers.documento(d, "academia", {
+            "organizacion_nombre": org or "INJUV",
+            "oportunidad_titulo": titulo,
+        })
+        for d, org, titulo in rows
+    ]
 
 
 def _categoria(valor: str | None, requerida: bool) -> str | None:

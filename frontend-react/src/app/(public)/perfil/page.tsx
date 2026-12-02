@@ -202,25 +202,6 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          {user.habilidades.length > 0 && (
-            <Card className="p-6">
-              <h2 className="mb-4 text-xl font-semibold text-fg">Habilidades</h2>
-              <div className="space-y-3">
-                {user.habilidades.map((h, i) => (
-                  <div key={`${h.nombre}-${i}`}>
-                    <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                      <span className="font-medium text-fg">{h.nombre}</span>
-                      <span className="text-xs tabular-nums text-fg-muted">{h.nivel}%</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-page">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${h.nivel}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
           <Link href="/perfil/voluntariados" className="group block">
             <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
