@@ -82,9 +82,52 @@ def cerrar_convocatorias_vencidas(db: DbSession) -> None:
         db.commit()
 
 
+def _dias_con_lista(db: DbSession, op: Oportunidad) -> set[date]:
+    """Fechas dentro del período del voluntariado en las que se pasó lista de asistencia."""
+    stmt = (
+        select(Asistencia.fecha)
+        .join(Postulacion, Postulacion.id == Asistencia.postulacion_id)
+        .where(Postulacion.oportunidad_id == op.id)
+    )
+    if op.fecha_inicio_voluntariado:
+        stmt = stmt.where(Asistencia.fecha >= op.fecha_inicio_voluntariado)
+    if op.fecha_fin_voluntariado:
+        stmt = stmt.where(Asistencia.fecha <= op.fecha_fin_voluntariado)
+    return set(db.scalars(stmt.distinct()).all())
+
+
+def _avisar_certificado_no_emitido(
+    db: DbSession, op: Oportunidad, org: Organizacion | None, p: Postulacion, voluntario: Usuario, detalle: str
+) -> None:
+    """Avisa una sola vez a encargados y administradores de la ONG (la marca queda en la postulación)."""
+    if p.aviso_certificado_asistencia:
+        return
+    p.aviso_certificado_asistencia = datetime.now()
+    destinatarios = set(op.encargados_ids or [])
+    if org:
+        if org.id_usuario_org:
+            destinatarios.add(org.id_usuario_org)
+        destinatarios |= set(
+            db.scalars(
+                select(Usuario.id).where(
+                    Usuario.organizacion_afiliada == org.id, Usuario.organizacion_rol == "admin"
+                )
+            )
+        )
+    destinatarios.discard(voluntario.id)
+    notificaciones.notificar_varios(
+        db,
+        destinatarios,
+        "certificado_asistencia",
+        "Certificado pendiente por asistencia",
+        f"{serializers.nombre_completo(voluntario)}: {detalle} en «{op.titulo}»",
+        f"/organizacion/oportunidades/{op.id}",
+    )
+
+
 def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
-    """Genera el certificado de cada voluntario seleccionado que participó y aún no lo tiene.
-    Solo cuando el voluntariado ya terminó. Devuelve cuántos se emitieron."""
+    """Genera el certificado de cada seleccionado que asistió todos los días con lista y aún no
+    lo tiene. Si faltó un día o no hay listas, no emite y avisa una sola vez al equipo."""
     from injuv.services import certificado as certificado_service
     from injuv.services.catalogo import voluntariado_terminado
 
@@ -93,16 +136,32 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
     org = db.get(Organizacion, op.organizacion_id)
     plantilla = files.leer_bytes("plantillas_certificado", org.certificado_plantilla) if org else None
     emitidos = 0
-    for p in db.scalars(
-        select(Postulacion).where(
-            Postulacion.oportunidad_id == op.id,
-            Postulacion.estado == "Seleccionado",
+    pendientes = [
+        p
+        for p in db.scalars(
+            select(Postulacion).where(
+                Postulacion.oportunidad_id == op.id,
+                Postulacion.estado == "Seleccionado",
+            )
         )
-    ):
-        if rechazo_participacion(p) or p.tiene_certificado:
-            continue
+        if not rechazo_participacion(p) and not p.tiene_certificado
+    ]
+    if not pendientes:
+        return 0
+    dias_lista = _dias_con_lista(db, op)
+    for p in pendientes:
         voluntario = db.get(Usuario, p.usuario_id)
         if not voluntario:
+            continue
+        presencias = {a.fecha: a.presente for a in db.scalars(select(Asistencia).where(Asistencia.postulacion_id == p.id))}
+        faltantes = sorted(d for d in dias_lista if not presencias.get(d))
+        if not dias_lista or faltantes:
+            detalle = (
+                "sin listas de asistencia"
+                if not dias_lista
+                else "sin asistencia registrada los días " + ", ".join(d.strftime("%d-%m-%Y") for d in faltantes)
+            )
+            _avisar_certificado_no_emitido(db, op, org, p, voluntario, detalle)
             continue
         if plantilla:
             pdf = certificado_service.estampar_sobre_plantilla(plantilla, p, op, org, voluntario)
@@ -122,8 +181,7 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
             f"Ya puedes descargar tu certificado de «{op.titulo}» desde tu perfil.",
             "/perfil/voluntariados",
         )
-    if emitidos:
-        db.commit()
+    db.commit()
     return emitidos
 
 
@@ -586,13 +644,23 @@ def actualizar_encargados(
 def postular(
     oportunidad_id: int, db: DbSession, user: CurrentUser, background: BackgroundTasks, body: PostularBody | None = None
 ) -> dict[str, Any]:
-    op = get_oportunidad_or_404(db, oportunidad_id)
+    # SELECT ... FOR UPDATE: bloquea la fila del voluntariado para que dos postulaciones
+    # simultáneas del mismo usuario no puedan crear duplicados.
+    op = db.scalar(select(Oportunidad).where(Oportunidad.id == oportunidad_id).with_for_update())
+    if not op:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Oportunidad no encontrada")
     if normalize_role(user.rol) != "user":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo las cuentas de voluntario pueden postular")
     existente = db.scalar(
         select(Postulacion).where(Postulacion.oportunidad_id == op.id, Postulacion.usuario_id == user.id)
     )
-    if existente and not rechazo_participacion(existente):
+    if existente:
+        # Retirarse es definitivo: quien declinó o no confirmó no vuelve a postular.
+        if rechazo_participacion(existente):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Ya te retiraste de este voluntariado y no puedes volver a postular",
+            )
         raise HTTPException(status.HTTP_409_CONFLICT, "Ya postulaste a esta oportunidad")
     total = db.scalar(
         select(func.count(Postulacion.id)).where(
@@ -607,32 +675,24 @@ def postular(
     if op.estado not in ESTADOS_OPORTUNIDAD_ABIERTOS:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La oportunidad no está recibiendo postulaciones")
     now = datetime.now()
-    if existente:
-        # Re-postulación tras retirarse: se reactiva la misma postulación en revisión.
-        existente.estado = "Pendiente de revisión"
-        existente.estado_confirmacion = "Pendiente"
-        existente.respuestas = _validar_respuestas(op, (body.respuestas if body else {}) or {})
-        existente.updated_at = now
-        p = existente
-    else:
-        p = Postulacion(
-            usuario_id=user.id,
-            oportunidad_id=op.id,
-            estado="Pendiente de revisión",
-            estado_confirmacion="Pendiente",
-            asistencia_capacitacion="No aplica",
-            asistencia_actividad="No aplica",
-            tiene_certificado=False,
-            resena_org_publica=False,
-            horas_voluntariado=0,
-            respuestas=_validar_respuestas(op, (body.respuestas if body else {}) or {}),
-            created_at=now,
-            updated_at=now,
-        )
-        db.add(p)
-        # Esta postulación completa la meta: la convocatoria se cierra en el mismo momento
-        if op.meta_postulantes and total + 1 >= op.meta_postulantes:
-            op.estado = "cerrada"
+    p = Postulacion(
+        usuario_id=user.id,
+        oportunidad_id=op.id,
+        estado="Pendiente de revisión",
+        estado_confirmacion="Pendiente",
+        asistencia_capacitacion="No aplica",
+        asistencia_actividad="No aplica",
+        tiene_certificado=False,
+        resena_org_publica=False,
+        horas_voluntariado=0,
+        respuestas=_validar_respuestas(op, (body.respuestas if body else {}) or {}),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(p)
+    # Esta postulación completa la meta: la convocatoria se cierra en el mismo momento
+    if op.meta_postulantes and total + 1 >= op.meta_postulantes:
+        op.estado = "cerrada"
     db.commit()
     org = db.get(Organizacion, op.organizacion_id)
     admin_ids = {org.id_usuario_org} if org and org.id_usuario_org else set()

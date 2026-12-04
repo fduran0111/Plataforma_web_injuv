@@ -55,7 +55,16 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
         "oportunidades_cerradas": count(Oportunidad, Oportunidad.estado == "cerrada"),
         "postulaciones": count(Postulacion),
         "seleccionados": count(Postulacion, Postulacion.estado == "Seleccionado"),
-        "horas_voluntariado": int(db.scalar(select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0))) or 0),
+        # Solo horas de postulaciones "Seleccionado" sin rechazo de participación.
+        "horas_voluntariado": int(db.scalar(
+            select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0)).where(
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+        ) or 0),
         "noticias": count(Noticia, Noticia.estado == "activa"),
         "documentos_biblioteca": count(BibliotecaDocumento),
         "documentos_academia": count(AcademiaDocumento),

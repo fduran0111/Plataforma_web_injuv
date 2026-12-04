@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion
 from injuv.api.oportunidades_routes import ensure_can_manage, ensure_can_view
@@ -146,6 +146,19 @@ def cambiar_estado(
     p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
     if p.estado == ESTADO_DECLINADA:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El voluntario declinó esta postulación")
+    if body.estado == "Seleccionado" and p.estado != "Seleccionado" and op.cupo_maximo:
+        seleccionados = db.scalar(
+            select(func.count(Postulacion.id)).where(
+                Postulacion.oportunidad_id == op.id,
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+        ) or 0
+        if seleccionados >= op.cupo_maximo:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Se alcanzó el cupo máximo de este voluntariado")
     de = mailer.remitente(org)
     anterior = p.estado
     p.estado = body.estado
@@ -192,7 +205,12 @@ def asistencia(postulacion_id: int, body: AsistenciaBody, db: DbSession, user: C
         db.flush()
         total = db.scalar(
             select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0)).where(
-                Postulacion.usuario_id == p.usuario_id
+                Postulacion.usuario_id == p.usuario_id,
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
             )
         )
         u = db.get(Usuario, p.usuario_id)
