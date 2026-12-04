@@ -80,7 +80,7 @@ def ver_foto(user_id: int, db: DbSession) -> FileResponse:
 
 
 @router.get("/me/postulaciones")
-def mis_postulaciones(user: CurrentUser, db: DbSession) -> list[dict[str, Any]]:
+def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user"))) -> list[dict[str, Any]]:
     rows = db.execute(
         select(Postulacion, Oportunidad, Organizacion)
         .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)

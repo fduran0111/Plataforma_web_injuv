@@ -4,14 +4,14 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
 from sqlalchemy import func, select
 
 from injuv.api.deps import AdminUser, CurrentUser, DbSession, OptionalUser, OwnOrganization, es_admin_organizacion
-from injuv.db.models import AcademiaDocumento, BibliotecaDocumento, BibliotecaTematica, Oportunidad, Organizacion, Postulacion
+from injuv.db.models import AcademiaDocumento, BibliotecaDocumento, BibliotecaTematica, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.rbac import is_admin
-from injuv.services import files, serializers
+from injuv.services import files, mailer, notificaciones, serializers
 from injuv.services.catalogo import CATEGORIAS_ACADEMIA
 
 router = APIRouter(tags=["Repositorio"])
@@ -87,7 +87,7 @@ def academia(
     desde: int = Query(0, ge=0),
 ) -> list[dict[str, Any]]:
     stmt = select(AcademiaDocumento).where(
-        AcademiaDocumento.estado == "aprobado", AcademiaDocumento.oportunidad_id.in_(_selecciones(user.id))
+        AcademiaDocumento.oportunidad_id.in_(_selecciones(user.id))
     ).order_by(AcademiaDocumento.created_at.desc())
     if oportunidad_id is not None:
         stmt = stmt.where(AcademiaDocumento.oportunidad_id == oportunidad_id)
@@ -114,7 +114,7 @@ def descargar(seccion: Seccion, doc_id: int, db: DbSession, user: OptionalUser) 
             or (doc.organizacion_id and es_admin_organizacion(user, db.get(Organizacion, doc.organizacion_id)))
         )
         if not gestor and not (
-            user and isinstance(doc, AcademiaDocumento) and doc.estado == "aprobado" and doc.oportunidad_id
+            user and isinstance(doc, AcademiaDocumento) and doc.oportunidad_id
             and db.scalar(_selecciones(user.id).where(Postulacion.oportunidad_id == doc.oportunidad_id))
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
@@ -132,8 +132,9 @@ def admin_listar(db: DbSession, _: AdminUser) -> dict[str, Any]:
         "voluntariados": [{"id": i, "titulo": t} for i, t in db.execute(
             select(Oportunidad.id, Oportunidad.titulo).order_by(Oportunidad.titulo)
         )],
-        "biblioteca": [serializers.documento(d, "biblioteca", {"tematica_nombre": t}) for d, t in db.execute(
-            select(BibliotecaDocumento, BibliotecaTematica.nombre)
+        "biblioteca": [serializers.documento(d, "biblioteca", {"tematica_nombre": t, "organizacion_nombre": org}) for d, t, org in db.execute(
+            select(BibliotecaDocumento, BibliotecaTematica.nombre, Organizacion.nombre)
+            .outerjoin(Organizacion, Organizacion.id == BibliotecaDocumento.organizacion_id)
             .outerjoin(BibliotecaTematica, BibliotecaTematica.id == BibliotecaDocumento.tematica_id)
             .order_by(BibliotecaDocumento.created_at.desc())
         )],
@@ -175,7 +176,7 @@ async def admin_subir(
         updated_at=datetime.now(),
     )
     if seccion == "biblioteca":
-        doc: BibliotecaDocumento | AcademiaDocumento = BibliotecaDocumento(estado="aprobado", tematica_id=tematica_id, **common)
+        doc: BibliotecaDocumento | AcademiaDocumento = BibliotecaDocumento(estado="pendiente", tematica_id=tematica_id, **common)
     else:
         doc = AcademiaDocumento(oportunidad_id=op.id, organizacion_id=op.organizacion_id, estado="aprobado", categoria=cat, **common)
     db.add(doc)
@@ -193,16 +194,41 @@ def admin_eliminar(seccion: Seccion, doc_id: int, db: DbSession, _: AdminUser) -
     db.commit()
 
 
-@router.patch("/admin/{seccion}/{doc_id}/estado")
+@router.patch("/admin/biblioteca/{doc_id}/estado")
 def admin_estado(
-    seccion: Seccion, doc_id: int, db: DbSession, _: AdminUser, estado: Literal["pendiente", "aprobado", "rechazado"] = Form(...)
+    doc_id: int, db: DbSession, background: BackgroundTasks, _: AdminUser,
+    estado: Literal["pendiente", "aprobado", "rechazado"] = Form(...),
+    motivo_rechazo: str = Form("", max_length=500),
 ) -> dict[str, Any]:
-    doc = db.get(BibliotecaDocumento if seccion == "biblioteca" else AcademiaDocumento, doc_id)
+    doc = db.get(BibliotecaDocumento, doc_id)
     if not doc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
+    motivo = motivo_rechazo.strip()
+    if estado == "rechazado" and not motivo:
+        raise HTTPException(422, "Indica el motivo del rechazo")
+    doc.motivo_rechazo = motivo if estado == "rechazado" else None
     doc.estado = estado
+    if estado in ("aprobado", "rechazado") and doc.organizacion_id:
+        org = db.get(Organizacion, doc.organizacion_id)
+        admin_ids = set(db.scalars(
+            select(Usuario.id).where(Usuario.organizacion_afiliada == doc.organizacion_id, Usuario.organizacion_rol == "admin")
+        ))
+        if org and org.id_usuario_org:
+            admin_ids.add(org.id_usuario_org)
+        aprobado = estado == "aprobado"
+        titulo = "Material aprobado en Biblioteca" if aprobado else "Material rechazado en Biblioteca"
+        texto = (
+            f"«{doc.nombre_archivo}» ya está publicado para el público."
+            if aprobado
+            else f"«{doc.nombre_archivo}» no fue publicado. Motivo: {motivo}"
+        )
+        notificaciones.notificar_varios(db, admin_ids, "biblioteca_revision", titulo, texto, "/organizacion/biblioteca")
+        for u in db.scalars(select(Usuario).where(Usuario.id.in_(admin_ids))):
+            background.add_task(
+                mailer.notify_revision_biblioteca, u.email, u.nombre or (org.nombre if org else ""), doc.nombre_archivo, aprobado, motivo or None
+            )
     db.commit()
-    return serializers.documento(doc, seccion)
+    return serializers.documento(doc, "biblioteca")
 
 
 # ---------- Academia de la organización ----------

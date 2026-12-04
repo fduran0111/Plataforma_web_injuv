@@ -1,17 +1,34 @@
 "use client";
 
-import { Award, Camera, Expand, FileCheck2, ImageIcon, Plus, Trash2, Upload } from "lucide-react";
+import { Award, Camera, Download, Expand, FileCheck2, ImageIcon, Plus, Trash2, Upload } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Avatar, Badge, Button, Card, ErrorState, Field, Input, Select, Spinner, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
+import { enlaceSocial } from "@/components/organizacion/RedesSociales";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiBlob, apiFetch, fileUrl } from "@/lib/api";
+import { apiBlob, apiFetch, downloadFile, fileUrl } from "@/lib/api";
 import { AREAS_VOLUNTARIADO } from "@/lib/constants";
 import type { Organizacion } from "@/lib/types";
 import { useApi } from "@/hooks/useApi";
 import { useToast } from "@/providers/ToastProvider";
 
 const TIPOS_ORG = ["Fundación", "Corporación", "ONG", "Municipalidad", "Universidad", "Colegio", "Comunidad", "Otra"];
+
+const REDES = { Instagram: "instagram.com", Facebook: "facebook.com", X: "x.com" } as const;
+type Red = keyof typeof REDES;
+const nombresRed = Object.keys(REDES) as Red[];
+
+function separarRedes(urls: string[]) {
+  const campos = { Instagram: "", Facebook: "", X: "" };
+  const otras: string[] = [];
+  for (const url of urls) {
+    const nombre = enlaceSocial(url)?.nombre;
+    const red = nombresRed.find(r => r === nombre);
+    if (red && !campos[red]) campos[red] = url;
+    else otras.push(url);
+  }
+  return { campos, otras };
+}
 
 export default function PerfilOrgPage() {
   const { data: org, loading, error, reload, setData } = useApi<Organizacion>("/organizaciones/mia");
@@ -33,9 +50,10 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
   const [certNombre, setCertNombre] = useState("");
   const [uploading, setUploading] = useState(false);
   const [deletingCert, setDeletingCert] = useState<string | null>(null);
-  const [nuevaRed, setNuevaRed] = useState("");
+  const [redes, setRedes] = useState(() => separarRedes(org.redes_sociales));
   const plantillaRef = useRef<HTMLInputElement>(null);
   const [plantillaBusy, setPlantillaBusy] = useState(false);
+  const [descargandoEstandar, setDescargandoEstandar] = useState(false);
   const [plantillaPreview, setPlantillaPreview] = useState<string | null>(null);
   const [plantillaPdf, setPlantillaPdf] = useState<string | null>(null);
 
@@ -90,13 +108,14 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
           area_trabajo: f.area_trabajo || null,
           tipo_org: f.tipo_org || null,
           sitio_web: f.sitio_web || null,
-          redes_sociales: f.redes_sociales,
+          redes_sociales: [...nombresRed.map(r => redes.campos[r].trim()).filter(Boolean), ...redes.otras],
           experiencia_anios: f.experiencia_anios,
           voluntarios_anuales: f.voluntarios_anuales || null,
         },
       });
       onSaved(updated);
       setForm(updated);
+      setRedes(separarRedes(updated.redes_sociales));
       toast("Perfil actualizado");
     } catch (err) {
       setFormError((err as Error).message);
@@ -353,14 +372,26 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
             </div>
           </Card>
           <Card className="p-6">
-            <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-semibold text-fg">Certificado de participación</h3>
                 <p className="mt-1 text-xs text-fg-muted">El diseño del PDF que recibe cada voluntario al terminar.</p>
               </div>
-              <Badge tone={form.tiene_plantilla_certificado ? "blue" : "neutral"}>
-                {form.tiene_plantilla_certificado ? "Plantilla propia" : "Estándar INJUV"}
-              </Badge>
+              {form.tiene_plantilla_certificado && <Badge tone="blue">Plantilla propia</Badge>}
+              <Button size="sm" variant="outline" loading={descargandoEstandar}
+                aria-label="Descargar muestra del certificado estándar INJUV en PDF"
+                onClick={async () => {
+                  setDescargandoEstandar(true);
+                  try {
+                    await downloadFile("/organizaciones/mia/plantilla-certificado/estandar", "plantilla_estandar_injuv.pdf");
+                  } catch (err) {
+                    toast((err as Error).message, "error");
+                  } finally {
+                    setDescargandoEstandar(false);
+                  }
+                }}>
+                <Download className="size-4" /> Estándar INJUV
+              </Button>
             </div>
             {form.tiene_plantilla_certificado ? (
               <>
@@ -459,39 +490,39 @@ function Editor({ org, onSaved }: { org: Organizacion; onSaved: (o: Organizacion
             <Field label="Descripción completa" className="sm:col-span-2">
               {(id) => <Textarea id={id} maxLength={5000} value={form.descripcion} onChange={set("descripcion")} />}
             </Field>
-            <div className="sm:col-span-2">
-              <p className="mb-2 text-sm font-medium text-fg-secondary">Redes sociales</p>
-              <div className="flex flex-wrap gap-2">
-                {form.redes_sociales.map((r, i) => (
-                  <span key={r} className="inline-flex items-center gap-2 rounded-full bg-page px-3 py-1.5 text-xs text-fg-secondary">
+            <fieldset disabled={saving} className="min-w-0 sm:col-span-2">
+              <legend className="font-semibold text-fg">Redes sociales</legend>
+              <p className="mt-1 text-sm text-fg-muted">Deja vacías las redes que no quieras mostrar en el perfil público.</p>
+              <div className="mt-4 grid gap-4 lg:grid-cols-3">
+                {nombresRed.map(red => (
+                  <Field key={red} label={red}>
+                    {id => <Input id={id} inputMode="url" autoCapitalize="none" spellCheck={false}
+                      placeholder={`${REDES[red]}/tuorganizacion`} value={redes.campos[red]}
+                      onChange={e => {
+                        const valor = e.currentTarget.value;
+                        e.currentTarget.setCustomValidity(valor.trim() && enlaceSocial(valor)?.nombre !== red ? `Ingresa un enlace de ${red}.` : "");
+                        setRedes(prev => ({ ...prev, campos: { ...prev.campos, [red]: valor } }));
+                      }} />}
+                  </Field>
+                ))}
+              </div>
+              {!!redes.otras.length && <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className="text-sm text-fg-secondary">Otros enlaces guardados</span>
+                {redes.otras.map((r, i) => (
+                  <span key={`${i}-${r}`} className="inline-flex items-center gap-2 rounded-full bg-page px-3 py-1.5 text-xs text-fg-secondary">
                     <span className="max-w-56 truncate">{r}</span>
                     <button
                       type="button"
-                      aria-label="Quitar"
-                      onClick={() => setForm((f) => f && { ...f, redes_sociales: f.redes_sociales.filter((_, j) => j !== i) })}
+                      aria-label={`Quitar ${r}`}
+                      onClick={() => setRedes(prev => ({ ...prev, otras: prev.otras.filter((_, j) => j !== i) }))}
                       className="text-fg-muted hover:text-red-600"
                     >
                       ×
                     </button>
                   </span>
                 ))}
-                <div className="flex gap-2">
-                  <Input placeholder="https://…" className="h-8 w-52 text-xs" value={nuevaRed} onChange={(e) => setNuevaRed(e.target.value)} />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!nuevaRed.trim()}
-                    onClick={() => {
-                      setForm((f) => f && { ...f, redes_sociales: [...f.redes_sociales, nuevaRed.trim()] });
-                      setNuevaRed("");
-                    }}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </div>
+              </div>}
+            </fieldset>
             <div className="sm:col-span-2">
               <Button type="submit" loading={saving}>
                 Guardar cambios

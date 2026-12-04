@@ -59,7 +59,7 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
         "noticias": count(Noticia, Noticia.estado == "activa"),
         "documentos_biblioteca": count(BibliotecaDocumento),
         "documentos_academia": count(AcademiaDocumento),
-        "academia_pendientes": count(AcademiaDocumento, AcademiaDocumento.estado == "pendiente"),
+        "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "solicitudes_pendientes": count(SolicitudOrganizacion, SolicitudOrganizacion.estado == "pendiente"),
     }

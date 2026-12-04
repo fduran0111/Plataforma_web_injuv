@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CheckCheck, ClipboardList, Megaphone, Star, UserCheck, UserPlus } from "lucide-react";
+import { Bell, BookOpen, CheckCheck, ClipboardList, Megaphone, Star, UserCheck, UserPlus } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
@@ -14,6 +14,7 @@ const ICONO: Record<string, typeof Bell> = {
   anuncio_foro: Megaphone,
   pendiente_calificar: Star,
   encargado_asignado: ClipboardList,
+  biblioteca_revision: BookOpen,
 };
 
 function hace(iso: string | null): string {

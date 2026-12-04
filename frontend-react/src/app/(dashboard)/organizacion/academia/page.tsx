@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Alert, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
 import { apiFetch, downloadFile } from "@/lib/api";
-import { CATEGORIAS_ACADEMIA, ESTADO_DOC_TONE } from "@/lib/constants";
+import { CATEGORIAS_ACADEMIA } from "@/lib/constants";
 import { formatBytes, formatDate } from "@/lib/format";
 import { esAdminOrganizacion } from "@/lib/permisos";
 import type { Documento, Oportunidad } from "@/lib/types";
@@ -106,7 +106,7 @@ export default function AcademiaOrgPage() {
           <Card key={d.id} className="flex flex-col p-5">
             <div className="flex items-start justify-between gap-3">
               <Badge tone="blue">{CATEGORIAS_ACADEMIA[d.categoria ?? ""] ?? d.categoria}</Badge>
-              <Badge tone={ESTADO_DOC_TONE[d.estado ?? "pendiente"]}>{d.oportunidad_id ? "Asignado" : "Sin asignar"}</Badge>
+              <Badge tone={d.oportunidad_id ? "blue" : "neutral"}>{d.oportunidad_id ? "Asignado" : "Sin asignar"}</Badge>
             </div>
             <h3 className="mt-3 line-clamp-2 font-semibold text-fg">{d.nombre_archivo}</h3>
             <p className="text-sm text-brand">{actividades.data?.find((op) => op.id === d.oportunidad_id)?.titulo}</p>

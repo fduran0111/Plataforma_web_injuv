@@ -1,10 +1,11 @@
 "use client";
 
-import { Award, CalendarDays, ExternalLink, Globe, Mail, MapPin, Phone, SlidersHorizontal, Users } from "lucide-react";
+import { Award, CalendarDays, Globe, Mail, MapPin, Phone, SlidersHorizontal, Users } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Stagger, StaggerItem } from "@/components/home/Stagger";
 import OportunidadCard from "@/components/oportunidades/OportunidadCard";
+import RedesSociales from "@/components/organizacion/RedesSociales";
 import Entrada from "@/components/public/Entrada";
 import { Avatar, Card, EmptyState, ErrorState, Paginacion, Spinner, Stars } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -239,22 +240,7 @@ export default function OrganizacionPage() {
             <p className="flex items-center gap-2.5 text-fg-secondary">
               <Users className="h-4 w-4 text-fg-muted" /> {o.total_postulaciones ?? 0} postulaciones recibidas
             </p>
-            {!!o.redes_sociales.length && (
-              <div className="border-t-[1.5px] border-dashed border-tinta/25 pt-4">
-                <p className="mb-2 text-sm font-semibold text-fg">Redes sociales</p>
-                {o.redes_sociales.map((r) => (
-                  <a
-                    key={r}
-                    href={r.startsWith("http") ? r : `https://${r}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 truncate py-1 text-brand underline-offset-4 hover:underline"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" /> <span className="truncate">{r}</span>
-                  </a>
-                ))}
-              </div>
-            )}
+            <RedesSociales urls={o.redes_sociales} />
           </Card>
 
           {!!o.certificacion.length && (
