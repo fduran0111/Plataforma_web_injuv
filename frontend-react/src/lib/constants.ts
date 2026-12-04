@@ -75,6 +75,7 @@ export const CATEGORIAS_ACADEMIA: Record<string, string> = {
   videos_tutoriales: "Videos tutoriales",
 };
 
+export const ESTADO_DOC_LABEL = { pendiente: "En revisión", aprobado: "Aprobado", rechazado: "Rechazado" };
 export const ESTADO_DOC_TONE: Record<string, Tone> = {
   pendiente: "amber",
   aprobado: "green",

@@ -12,6 +12,7 @@ from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OwnOrgani
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResena, SolicitudOrganizacion, Usuario
 from injuv.schemas.perfiles import MiembroBody, MiembroRolBody, OrganizacionBody, SolicitudOrganizacionBody
 from injuv.services import files, serializers
+from injuv.services.certificado import generar_certificado
 from injuv.services.catalogo import limpiar_rut
 
 router = APIRouter(prefix="/organizaciones", tags=["Organizaciones"])
@@ -275,6 +276,20 @@ async def subir_plantilla_certificado(db: DbSession, org: OwnOrganization, archi
 @router.get("/mia/plantilla-certificado")
 def descargar_plantilla_certificado(org: OwnOrganization) -> FileResponse:
     return files.send(PLANTILLA_FOLDER, org.certificado_plantilla, "plantilla_certificado.pdf")
+
+
+@router.get("/mia/plantilla-certificado/estandar", response_class=Response)
+def descargar_estandar(org: OwnOrganization) -> Response:
+    pdf = generar_certificado(
+        Postulacion(horas_voluntariado=8),
+        Oportunidad(titulo="Voluntariado de ejemplo"),
+        org,
+        Usuario(nombre="MUESTRA", apellido="(sin validez)"),
+    )
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": 'attachment; filename="plantilla_estandar_injuv.pdf"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 def _pdf_vista_previa(plantilla: bytes | None, org: Organizacion) -> bytes:

@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 from injuv.api import repositorio_routes
 from injuv.db import get_db
 from injuv.db.base import Base
-from injuv.db.models import Oportunidad, Organizacion, Postulacion, Usuario
+from injuv.db.models import Notificacion, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.jwt_tokens import create_access_token
 from injuv.services import files
 
@@ -62,10 +62,18 @@ class RepositorioTest(TestCase):
         ruta = f"/repositorio/biblioteca/{doc['id']}/descargar"
         revisar = f"/admin/biblioteca/{doc['id']}/estado"
         self.assertEqual(self.client.patch(revisar, data={"estado": "aprobado"}, headers=self.auth[1]).status_code, 403)
+        self.assertEqual(self.client.patch(revisar, data={"estado": "rechazado", "motivo_rechazo": "  "}, headers=self.auth[2]).status_code, 422)
         for estado in ("pendiente", "rechazado", "aprobado"):
-            self.assertEqual(self.client.patch(revisar, data={"estado": estado}, headers=self.auth[2]).status_code, 200)
+            motivo = "Falta citar la fuente" if estado == "rechazado" else ""
+            self.assertEqual(self.client.patch(revisar, data={"estado": estado, "motivo_rechazo": motivo}, headers=self.auth[2]).status_code, 200)
+            aporte = self.client.get("/organizaciones/mia/biblioteca", headers=self.auth[1]).json()[0]
+            self.assertEqual(aporte["motivo_rechazo"], motivo or None)
             self.assertEqual(len(self.client.get("/biblioteca/documentos").json()), int(estado == "aprobado"))
             self.assertEqual(self.client.get(ruta).status_code, 200 if estado == "aprobado" else 404)
+        notifs = [n for n in self.db.scalars(select(Notificacion).where(Notificacion.usuario_id == 1))
+                  if n.tipo == "biblioteca_revision"]
+        self.assertEqual(len(notifs), 2)
+        self.assertIn("Falta citar la fuente", notifs[0].texto)
 
     def test_academia_solo_para_seleccion_vigente_de_la_misma_actividad(self):
         data = {"nombre_archivo": "Manual", "descripcion": "Manual de campo", "categoria": "guias_manuales"}
@@ -75,6 +83,8 @@ class RepositorioTest(TestCase):
         self.assertEqual(publicar(2).status_code, 404)
         respuesta = publicar(1)
         self.assertEqual(respuesta.status_code, 201)
+        self.assertEqual(self.client.patch(f"/admin/academia/{respuesta.json()['id']}/estado",
+                                          data={"estado": "rechazado"}, headers=self.auth[2]).status_code, 404)
         ruta = f"/repositorio/academia/{respuesta.json()['id']}/descargar"
         lista = "/academia/documentos?oportunidad_id=1"
         self.assertEqual(self.client.get(lista).status_code, 401)

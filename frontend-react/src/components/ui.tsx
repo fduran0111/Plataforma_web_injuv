@@ -10,7 +10,7 @@ import { cn, initials } from "@/lib/format";
 
 /* ---------- Botones ---------- */
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-soft" | "outline" | "success";
 type ButtonSize = "sm" | "md" | "lg";
 
 const SOLID = "boton-solido border-[1.5px] border-tinta";
@@ -20,6 +20,8 @@ const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   outline: `${SOLID} bg-surface text-tinta hover:bg-papel`,
   ghost: "text-fg-secondary hover:bg-tinta/8 hover:text-fg",
   danger: `${SOLID} bg-brand-red text-white hover:bg-[#c41f26]`,
+  "danger-soft": `${SOLID} bg-surface text-brand-red hover:bg-brand-red/10`,
+  success: `${SOLID} bg-emerald-600 text-white hover:bg-emerald-700`,
 };
 const BUTTON_SIZES: Record<ButtonSize, string> = {
   sm: "h-8 px-3.5 text-sm gap-1.5",

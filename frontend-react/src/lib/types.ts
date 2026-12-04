@@ -221,6 +221,8 @@ export type Noticia = {
 };
 
 export type Documento = {
+  oportunidad_titulo?: string | null;
+  motivo_rechazo?: string | null;
   oportunidad_id?: number | null;
   id: number;
   seccion: "biblioteca" | "academia";

@@ -109,11 +109,12 @@ function Perfil({ user }: { user: Usuario }) {
   const params = useSearchParams();
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
-  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
+  const esVoluntario = user.rol === "user";
+  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>(esVoluntario ? "/usuarios/me/postulaciones" : null);
 
   const ubicacion = [user.comuna, user.ciudad, user.region].filter(Boolean).join(", ");
   const edadUsuario = edad(user.fecha_nacimiento);
-  const lista = postulaciones ?? [];
+  const lista = esVoluntario ? postulaciones ?? [] : [];
   const proyectos = lista.filter((p) => p.estado === "Seleccionado").length;
   const certificados = lista.filter((p) => p.tiene_certificado).length + user.certificados_personales.length;
 
@@ -202,7 +203,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          <Link href="/perfil/voluntariados" className="group block">
+          {esVoluntario && <Link href="/perfil/voluntariados" className="group block">
             <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
                 <HeartHandshake className="h-6 w-6" />
@@ -221,19 +222,19 @@ function Perfil({ user }: { user: Usuario }) {
                 Ver mis voluntariados <ArrowRight className="h-4 w-4" />
               </span>
             </Card>
-          </Link>
+          </Link>}
 
-          <Card className="p-6">
+          {esVoluntario && <Card className="p-6">
             <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">
               <Star className="h-5 w-5 text-ambar" /> Reseñas y referencias
             </h2>
             {loading && !postulaciones ? <Spinner /> : <Resenas postulaciones={lista} />}
-          </Card>
+          </Card>}
         </section>
 
         {/* Columna derecha */}
         <aside className="space-y-6">
-          <Card className="p-6">
+          {esVoluntario && <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-fg">Estadísticas de voluntariado</h2>
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-brand-soft p-4 text-center">
@@ -249,7 +250,7 @@ function Perfil({ user }: { user: Usuario }) {
                 <div className="mt-1 text-xs text-amber-800">Certificados</div>
               </div>
             </div>
-          </Card>
+          </Card>}
 
           <CertificadosPanel user={user} postulaciones={lista} onGestionar={() => setModo("documentos")} />
         </aside>

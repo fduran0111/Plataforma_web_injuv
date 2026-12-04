@@ -67,7 +67,7 @@ function Contenido() {
   return (
     <>
       <PageHeader
-        title="Mis voluntariados"
+        title="Voluntariados de la organización"
         description={esAdminOrg ? "Crea, edita y gestiona las convocatorias de tu organización." : "Voluntariados en los que eres tutor."}
         actions={
           esAdminOrg && (

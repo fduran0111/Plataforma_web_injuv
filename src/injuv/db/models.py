@@ -198,6 +198,7 @@ class BibliotecaTematica(Base):
 class BibliotecaDocumento(Base):
     __tablename__ = "biblioteca_documentos"
 
+    motivo_rechazo: Mapped[str | None] = mapped_column(String(500))
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

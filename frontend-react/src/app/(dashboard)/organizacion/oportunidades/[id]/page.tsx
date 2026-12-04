@@ -72,7 +72,7 @@ export default function PostulantesPage() {
   return (
     <>
       <Link href="/organizacion/oportunidades" className="inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" /> Mis voluntariados
+        <ArrowLeft className="h-4 w-4" /> Voluntariados de la organización
       </Link>
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>

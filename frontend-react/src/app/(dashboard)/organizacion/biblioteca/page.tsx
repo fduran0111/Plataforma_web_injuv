@@ -4,7 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Card, ErrorState, Field, Input, PageHeader, Spinner, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
 import { apiFetch } from "@/lib/api";
-import { ESTADO_DOC_TONE } from "@/lib/constants";
+import { ESTADO_DOC_LABEL, ESTADO_DOC_TONE } from "@/lib/constants";
 import type { Documento } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
@@ -50,7 +50,13 @@ export default function BibliotecaOrgPage() {
           {loading && <Spinner />}
           {error && <ErrorState message={error} onRetry={reload} />}
           {data?.length === 0 && <p>Todavía no has enviado documentos a la Biblioteca.</p>}
-          <ul className="divide-y divide-border">{data?.map(d => <li key={d.id} className="flex items-center justify-between gap-3 py-3"><span className="break-words">{d.nombre_archivo}</span><Badge tone={ESTADO_DOC_TONE[d.estado ?? "pendiente"]}>{d.estado}</Badge></li>)}</ul>
+          <ul className="divide-y divide-border">{data?.map(d => (
+            <li key={d.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 py-3">
+              <span className="break-words">{d.nombre_archivo}</span>
+              <Badge tone={ESTADO_DOC_TONE[d.estado ?? "pendiente"]}>{ESTADO_DOC_LABEL[d.estado ?? "pendiente"]}</Badge>
+              {d.motivo_rechazo && <p className="col-span-2 break-words text-sm text-fg-secondary">Motivo: {d.motivo_rechazo}</p>}
+            </li>
+          ))}</ul>
         </section>
       </div>
     </>

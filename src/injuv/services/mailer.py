@@ -178,6 +178,35 @@ def notify_cambio_fechas(
     )
 
 
+def notify_revision_biblioteca(
+    email: str | None, nombre: str, documento: str, aprobado: bool, motivo: str | None = None
+) -> None:
+    """Correo a la organización cuando INJUV aprueba o rechaza un aporte a la Biblioteca."""
+    if aprobado:
+        send_email(
+            email,
+            "Tu material fue publicado en la Biblioteca",
+            "Material aprobado en Biblioteca",
+            f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+            f"<p>INJUV revisó y aprobó <strong>«{html.escape(documento)}»</strong>: "
+            "ya está disponible para el público en la Biblioteca de la plataforma.</p>",
+            "#10b981",
+        )
+        return
+    extra = f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>" if motivo else ""
+    send_email(
+        email,
+        "Tu material fue rechazado en la Biblioteca",
+        "Material rechazado en Biblioteca",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>INJUV revisó <strong>«{html.escape(documento)}»</strong> y decidió no publicarlo "
+        "en la Biblioteca.</p>"
+        f"{extra}"
+        "<p>Puedes corregir el documento y enviarlo nuevamente a revisión desde el panel de tu organización.</p>",
+        "#ef4444",
+    )
+
+
 def notify_oportunidad_cerrada(email: str | None, nombre: str, oportunidad: str, de: Remitente | None = None) -> None:
     send_email(
         email,
