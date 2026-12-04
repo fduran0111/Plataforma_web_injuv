@@ -143,6 +143,8 @@ class Postulacion(Base):
     asistencia_actividad: Mapped[str | None] = mapped_column(String(20))
     tiene_certificado: Mapped[bool | None] = mapped_column(Boolean)
     ruta_certificado_pdf: Mapped[str | None] = mapped_column(Text)
+    # Marca de "ya se avisó" cuando el certificado automático no se emitió por asistencia.
+    aviso_certificado_asistencia: Mapped[datetime | None] = mapped_column(DateTime)
     # Respuestas a las preguntas de la convocatoria: {"<id pregunta>": "respuesta"} (solo las ve la organización).
     respuestas: Mapped[Any] = mapped_column(JSONB, default=dict)
     # Reseña y nota de la organización sobre el voluntario

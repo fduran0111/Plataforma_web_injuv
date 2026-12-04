@@ -190,7 +190,8 @@ def actualizar(body: OrganizacionBody, db: DbSession, org: OwnOrganization) -> d
         )
         if otra:
             raise HTTPException(status.HTTP_409_CONFLICT, "Ese correo ya lo usa otra organización")
-    for field, value in body.model_dump().items():
+    # exclude_unset: campos no enviados no se sobrescriben con null (igual que PUT /usuarios/me).
+    for field, value in body.model_dump(exclude_unset=True).items():
         setattr(org, field, value)
     db.commit()
     return _detalle(db, org)
