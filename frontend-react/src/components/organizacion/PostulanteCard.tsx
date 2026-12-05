@@ -383,7 +383,7 @@ export default function PostulanteCard({
               <Download className="h-4 w-4" /> Ver certificado
             </Button>
           )}
-          <span className="text-xs text-fg-muted">Solo lectura: no eres tutor de este voluntariado.</span>
+          <span className="text-xs text-fg-muted">Solo el tutor del voluntariado o un administrador de la organización puede hacer esto.</span>
         </div>
       ) : (
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">

@@ -9,8 +9,8 @@ from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile,
 from fastapi.responses import FileResponse
 from sqlalchemy import func, or_, select
 
-from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion
-from injuv.api.oportunidades_routes import ensure_can_manage, ensure_can_view
+from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion, require_voluntario
+from injuv.api.oportunidades_routes import _exigir_no_admin, ensure_can_manage, ensure_can_view
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResena, Usuario
 from injuv.schemas.postulaciones import (
     AsistenciaBody,
@@ -75,6 +75,7 @@ def _exigir_fin_de_ciclo(p: Postulacion, op: Oportunidad, accion: str) -> None:
 
 @router.put("/{postulacion_id}/declinar")
 def declinar(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, _ = _own(db, postulacion_id, user)
     if p.estado == "No seleccionado":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La organización ya cerró esta postulación")
@@ -84,6 +85,7 @@ def declinar(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str,
 
 @router.put("/{postulacion_id}/confirmacion")
 def confirmar_participacion(postulacion_id: int, body: ConfirmacionBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, _ = _own(db, postulacion_id, user)
     if p.estado != "Seleccionado":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Solo puedes confirmar si fuiste seleccionado")
@@ -93,6 +95,7 @@ def confirmar_participacion(postulacion_id: int, body: ConfirmacionBody, db: DbS
 
 @router.put("/{postulacion_id}/resena-usuario")
 def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, op = _own(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "evaluar el voluntariado")
     p.resena_usuario = body.resena.strip()
@@ -105,6 +108,7 @@ def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, 
 def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
+        _exigir_no_admin(user)
         ensure_can_view(db, op, user)
     return files.send(CERT_FOLDER, p.ruta_certificado_pdf, f"certificado_voluntariado_{p.id}.pdf")
 
@@ -116,6 +120,7 @@ def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser)
 def ficha_postulante(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Datos y certificados personales del postulante, para la organización dueña."""
     p, op = _get(db, postulacion_id)
+    _exigir_no_admin(user)
     ensure_can_view(db, op, user)
     return serializers.ficha_postulante(db.get(Usuario, p.usuario_id))
 
@@ -126,6 +131,7 @@ def certificado_personal_postulante(postulacion_id: int, tipo: str, db: DbSessio
     if tipo not in ("antecedentes", "inhabilidades"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tipo de certificado no válido")
     p, op = _get(db, postulacion_id)
+    _exigir_no_admin(user)
     ensure_can_view(db, op, user)
     u = db.get(Usuario, p.usuario_id)
     cert = next(
@@ -366,6 +372,7 @@ def correo_postulante(postulacion_id: int, body: CorreoPostulanteBody, db: DbSes
 @router.get("/{postulacion_id}")
 def detalle(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op = _get(db, postulacion_id)
-    if p.usuario_id != user.id and not is_admin(user.rol):
+    if p.usuario_id != user.id:
+        _exigir_no_admin(user)
         ensure_can_view(db, op, user)
     return serializers.postulacion_para_usuario(p, op, db.get(Organizacion, op.organizacion_id))

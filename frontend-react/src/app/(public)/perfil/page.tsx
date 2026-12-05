@@ -109,12 +109,15 @@ function Perfil({ user }: { user: Usuario }) {
   const params = useSearchParams();
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
-  const esVoluntario = user.rol === "user";
-  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>(esVoluntario ? "/usuarios/me/postulaciones" : null);
+  const esVoluntario = user.rol === "user" && !user.organizacion;
+  // El historial se lee para cualquier cuenta: una cuenta de organización conserva en solo
+  // lectura sus postulaciones y certificados anteriores, aunque ya no pueda postular.
+  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
 
   const ubicacion = [user.comuna, user.ciudad, user.region].filter(Boolean).join(", ");
   const edadUsuario = edad(user.fecha_nacimiento);
-  const lista = esVoluntario ? postulaciones ?? [] : [];
+  const lista = postulaciones ?? [];
+  const tieneHistorial = esVoluntario || lista.length > 0;
   const proyectos = lista.filter((p) => p.estado === "Seleccionado").length;
   const certificados = lista.filter((p) => p.tiene_certificado).length + user.certificados_personales.length;
 
@@ -224,7 +227,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           </Link>}
 
-          {esVoluntario && <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">
               <Star className="h-5 w-5 text-ambar" /> Reseñas y referencias
             </h2>
@@ -234,7 +237,7 @@ function Perfil({ user }: { user: Usuario }) {
 
         {/* Columna derecha */}
         <aside className="space-y-6">
-          {esVoluntario && <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-fg">Estadísticas de voluntariado</h2>
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-brand-soft p-4 text-center">

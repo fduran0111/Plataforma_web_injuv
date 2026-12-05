@@ -115,7 +115,7 @@ function Voluntariados() {
 
 export default function VoluntariadosPage() {
   return (
-    <RequireAuth roles={["user"]}>
+    <RequireAuth roles={["user", "organizacion"]}>
       {() => <Voluntariados />}
     </RequireAuth>
   );

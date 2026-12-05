@@ -139,6 +139,8 @@ export default function OportunidadDetailPage() {
           </p>
         </div>
       );
+    if (user.organizacion)
+      return <Alert tone="blue">Las cuentas de organización no pueden postular a voluntariados.</Alert>;
     if (user.rol !== "user")
       return <Alert tone="blue">Solo las cuentas de voluntario pueden postular a voluntariados.</Alert>;
     return (

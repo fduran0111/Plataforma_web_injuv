@@ -84,6 +84,8 @@ export type Oportunidad = {
   num_postulaciones: number;
   created_at: string | null;
   mi_postulacion?: { id: number; estado: string; estado_confirmacion?: string | null } | null;
+  /** Solo en GET /oportunidades/mias: si la cuenta puede gestionar ese voluntariado. */
+  puede_gestionar?: boolean;
 };
 
 export type Asistencia = "SI" | "No" | "No aplica";

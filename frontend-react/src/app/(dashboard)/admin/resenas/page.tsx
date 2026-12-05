@@ -1,14 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowDownUp, CheckCircle2, FileCheck2, Flag, Mail, MessageSquareQuote, Phone, Search, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ArrowDownUp, CheckCircle2, Flag, MessageSquareQuote, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, Modal, PageHeader, Paginacion, Spinner, Stars } from "@/components/ui";
+import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, PageHeader, Paginacion, Spinner, Stars } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
-import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { MOTIVOS_REPORTE_RESENA } from "@/lib/constants";
-import { formatDate, formatRut } from "@/lib/format";
-import type { FichaPostulante, ResenaAdmin } from "@/lib/types";
+import { formatDate } from "@/lib/format";
+import type { ResenaAdmin } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
 const POR_PAGINA = 10;
@@ -27,88 +27,6 @@ function BotonBorrar({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Perfil del voluntario que escribió la reseña (misma ficha que ve la organización del postulante). */
-function PerfilVoluntario({ r, onClose }: { r: ResenaAdmin | null; onClose: () => void }) {
-  const toast = useToast();
-  const [ficha, setFicha] = useState<{ id: number; datos: FichaPostulante } | null>(null);
-  const datos = r && ficha?.id === r.id ? ficha.datos : null;
-  const datosFicha = datos
-    ? [
-        ["RUT", datos.rut ? formatRut(datos.rut) : ""],
-        ["Edad", datos.edad != null ? `${datos.edad} años` : ""],
-        ["Nacimiento", datos.fecha_nacimiento ? formatDate(datos.fecha_nacimiento) : ""],
-        ["Sexo", datos.sexo],
-        ["Provincia", datos.ciudad],
-        ["Comuna", datos.comuna],
-      ].filter(([, v]) => v)
-    : [];
-
-  useEffect(() => {
-    if (!r || ficha?.id === r.id) return;
-    apiFetch<FichaPostulante>(`/postulaciones/${r.id}/ficha`)
-      .then((d) => setFicha({ id: r.id, datos: d }))
-      .catch((e: Error) => {
-        toast(e.message, "error");
-        onClose();
-      });
-  }, [r, ficha, toast, onClose]);
-
-  return (
-    <Modal open={!!r} onClose={onClose} title="Perfil del voluntario" size="lg">
-      {!datos || !r ? (
-        <Spinner label="Cargando perfil…" />
-      ) : (
-        <div className="space-y-5">
-          <div className="flex items-center gap-4">
-            <Avatar name={datos.nombre} src={datos.tiene_foto ? fileUrl.foto(r.usuario_id) : null} size={72} />
-            <div className="min-w-0">
-              <p className="font-display text-2xl leading-tight text-fg">{datos.nombre}</p>
-              <p className="mt-1 text-sm text-fg-muted">{[datos.comuna, datos.region].filter(Boolean).join(", ")}</p>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-                {datos.email && (
-                  <a href={`mailto:${datos.email}`} className="inline-flex items-center gap-1.5 text-brand hover:underline">
-                    <Mail className="h-4 w-4" /> {datos.email}
-                  </a>
-                )}
-                {datos.telefono && (
-                  <a href={`tel:${datos.telefono}`} className="inline-flex items-center gap-1.5 text-brand hover:underline">
-                    <Phone className="h-4 w-4" /> {datos.telefono}
-                  </a>
-                )}
-              </div>
-            </div>
-          </div>
-          {datosFicha.length > 0 && (
-            <dl className="grid gap-x-6 gap-y-3 rounded-xl bg-papel-strong/60 p-4 text-sm sm:grid-cols-3">
-              {datosFicha.map(([k, v]) => (
-                <div key={k}>
-                  <dt className="text-xs font-semibold uppercase tracking-wide text-fg-muted">{k}</dt>
-                  <dd className="mt-0.5 text-fg">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">Certificados</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {datos.certificados.length === 0 && <p className="text-sm text-fg-muted">No ha subido certificados de antecedentes ni inhabilidades.</p>}
-              {datos.certificados.map((c) => (
-                <Button key={c.tipo} size="sm" variant="outline" onClick={() => downloadFile(`/postulaciones/${r.id}/certificado-personal/${c.tipo}`, `${c.tipo}.pdf`)}>
-                  <FileCheck2 className="h-4 w-4" /> {c.tipo === "antecedentes" ? "Antecedentes" : "Inhabilidades"}
-                  {c.fecha_emision ? ` (${formatDate(c.fecha_emision)})` : ""}
-                </Button>
-              ))}
-            </div>
-          </div>
-          <p className="border-t border-border pt-4 text-xs text-fg-muted">
-            Reseña en “{r.oportunidad_titulo}” para {r.organizacion_nombre} · {formatDate(r.updated_at)}
-          </p>
-        </div>
-      )}
-    </Modal>
-  );
-}
-
 export default function AdminResenasPage() {
   const { data, loading, error, reload, setData } = useApi<ResenaAdmin[]>("/admin/resenas");
   const toast = useToast();
@@ -118,8 +36,6 @@ export default function AdminResenasPage() {
   const [soloReportadas, setSoloReportadas] = useState(false);
   const [verReporte, setVerReporte] = useState<number | null>(null);
   const [pagina, setPagina] = useState(1);
-  const [perfil, setPerfil] = useState<ResenaAdmin | null>(null);
-  const cerrarPerfil = useCallback(() => setPerfil(null), []);
   const [borrar, setBorrar] = useState<{ r: ResenaAdmin; tipo: "voluntario" | "organizacion" } | null>(null);
 
   const nReportadas = useMemo(() => (data ?? []).filter((r) => r.reportes.length > 0).length, [data]);
@@ -232,16 +148,14 @@ export default function AdminResenasPage() {
             <Card className="divide-y divide-tinta/10 overflow-hidden p-0">
               {visibles.map((r) => (
                 <article key={r.id} className="flex gap-4 px-5 py-4 transition-colors duration-150 hover:bg-papel-strong/40 sm:px-6">
-                  <button type="button" onClick={() => setPerfil(r)} aria-label={`Ver perfil de ${r.usuario_nombre}`} className="mt-0.5 shrink-0 self-start rounded-full transition-transform duration-150 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                  <span className="mt-0.5 shrink-0 self-start rounded-full">
                     <Avatar name={r.usuario_nombre} size={40} />
-                  </button>
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm text-fg-secondary">
-                          <button type="button" onClick={() => setPerfil(r)} className="font-semibold text-fg underline-offset-2 hover:underline">
-                            {r.usuario_nombre}
-                          </button>{" "}
+                          <strong className="font-semibold text-fg">{r.usuario_nombre}</strong>{" "}
                           para{" "}
                           {r.organizacion_id != null ? (
                             <Link href={`/organizaciones/${r.organizacion_id}`} target="_blank" className="font-semibold text-brand underline-offset-2 hover:underline">
@@ -312,7 +226,6 @@ export default function AdminResenasPage() {
           <Paginacion pagina={paginaActual} total={totalPaginas} onChange={irAPagina} className="mt-6" />
         </>
       )}
-      <PerfilVoluntario r={perfil} onClose={cerrarPerfil} />
       <ConfirmModal
         open={!!borrar}
         title="Borrar reseña"

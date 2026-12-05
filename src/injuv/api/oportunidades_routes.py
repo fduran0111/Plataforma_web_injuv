@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import Text, and_, cast, func, or_, select, update
 
-from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion
+from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion, require_voluntario
 from injuv.db.models import Asistencia, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.db.session import new_session
 from injuv.schemas.oportunidades import AsistenciaDiaBody, CorreoMasivoBody, EncargadosBody, EstadoOportunidadBody, FechasBody, OportunidadBody, PostularBody
@@ -218,12 +218,12 @@ def ensure_can_manage(db: DbSession, op: Oportunidad, user: Usuario, solo_admin_
 
 
 def ensure_can_view(db: DbSession, op: Oportunidad, user: Usuario) -> Organizacion | None:
-    """Lectura del voluntariado y sus postulantes: admin INJUV, administrador de la organización o un
-    integrante encargado (tutor) de ese voluntariado."""
+    """Lectura del voluntariado y sus postulantes: admin INJUV o cualquier integrante de la organización
+    (administradora o miembro). Gestionar sigue requiriendo ensure_can_manage."""
     org = db.get(Organizacion, op.organizacion_id)
     if is_admin(user.rol) or es_admin_organizacion(user, org):
         return org
-    if org and user.organizacion_afiliada == org.id and user.id in (op.encargados_ids or []):
+    if org and user.organizacion_afiliada == org.id:
         return org
     raise HTTPException(status.HTTP_403_FORBIDDEN, "No tienes permisos sobre esta oportunidad")
 
@@ -311,11 +311,13 @@ def listar(
 
 @router.get("/mias")
 def listar_de_mi_organizacion(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
-    """El administrador ve todos los voluntariados de su organización; un tutor, solo los que tiene a cargo."""
+    """Todos los voluntariados de la organización; `puede_gestionar` indica si la cuenta puede operar
+    (administradora de la organización o tutora de ese voluntariado)."""
     lista = listar(db, BackgroundTasks(), estado="todas", organizacion_id=org.id, limit=500)
-    if es_admin_organizacion(user, org):
-        return lista
-    return [op for op in lista if user.id in (op.get("encargados_ids") or [])]
+    admin_org = es_admin_organizacion(user, org)
+    for item in lista:
+        item["puede_gestionar"] = admin_org or user.id in (item.get("encargados_ids") or [])
+    return lista
 
 
 @router.get("/tutorias")
@@ -511,9 +513,20 @@ def eliminar(oportunidad_id: int, db: DbSession, user: CurrentUser) -> None:
     db.commit()
 
 
+def _exigir_no_admin(user: Usuario) -> None:
+    """Privacidad de los postulantes: el equipo INJUV solo ve la cantidad por voluntariado,
+    no sus datos personales."""
+    if is_admin(user.rol):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "El equipo INJUV solo ve la cantidad de postulantes de cada voluntariado",
+        )
+
+
 @router.get("/{oportunidad_id}/postulaciones")
 def postulantes(oportunidad_id: int, db: DbSession, user: CurrentUser, estado: str | None = None) -> list[dict[str, Any]]:
     op = get_oportunidad_or_404(db, oportunidad_id)
+    _exigir_no_admin(user)
     ensure_can_view(db, op, user)
     stmt = (
         select(Postulacion, Usuario)
@@ -649,6 +662,7 @@ def postular(
     op = db.scalar(select(Oportunidad).where(Oportunidad.id == oportunidad_id).with_for_update())
     if not op:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Oportunidad no encontrada")
+    require_voluntario(db, user)
     if normalize_role(user.rol) != "user":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo las cuentas de voluntario pueden postular")
     existente = db.scalar(

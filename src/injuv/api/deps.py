@@ -84,6 +84,18 @@ def organizacion_de_usuario(db: Session, user: Usuario) -> tuple[Organizacion | 
     return None, None
 
 
+def es_voluntario(db: Session, user: Usuario) -> bool:
+    """Una cuenta afiliada a una organización (miembro o admin) o dueña de una no actúa como voluntario."""
+    if user.organizacion_afiliada:
+        return False
+    return db.scalar(select(Organizacion.id).where(Organizacion.id_usuario_org == user.id)) is None
+
+
+def require_voluntario(db: Session, user: Usuario) -> None:
+    if not es_voluntario(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Las cuentas de organización no pueden postular a voluntariados")
+
+
 def es_admin_organizacion(user: Usuario, org: Organizacion | None) -> bool:
     """Dueña de la organización o miembro afiliado con rol 'admin' (co-administrador)."""
     if not org:
