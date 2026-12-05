@@ -26,6 +26,9 @@ export default function DatosTab({ user }: { user: Usuario }) {
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pass, setPass] = useState({ actual: "", nueva: "", repetir: "" });
+  const [passSaving, setPassSaving] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -56,6 +59,28 @@ export default function DatosTab({ user }: { user: Usuario }) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function cambiarPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPassError(null);
+    if (pass.nueva !== pass.repetir) {
+      setPassError("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setPassSaving(true);
+    try {
+      await apiFetch("/auth/password", {
+        method: "PUT",
+        body: { password_actual: pass.actual, password_nueva: pass.nueva },
+      });
+      toast("Contraseña actualizada");
+      setPass({ actual: "", nueva: "", repetir: "" });
+    } catch (err) {
+      setPassError((err as Error).message);
+    } finally {
+      setPassSaving(false);
     }
   }
 
@@ -183,8 +208,55 @@ export default function DatosTab({ user }: { user: Usuario }) {
           </form>
         </Card>
 
-        <Card className="border-red-200 p-6 sm:p-8">
-          <h2 className="font-semibold text-red-700">Zona de riesgo</h2>
+        <Card className="p-6 sm:p-8">
+          <h2 className="font-semibold text-fg">Cambiar contraseña</h2>
+          <form onSubmit={cambiarPassword} className="mt-5 grid gap-4 sm:grid-cols-3">
+            {passError && <Alert className="sm:col-span-3">{passError}</Alert>}
+            <Field label="Contraseña actual" required>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  value={pass.actual}
+                  onChange={(e) => setPass((f) => ({ ...f, actual: e.target.value }))}
+                  autoComplete="current-password"
+                />
+              )}
+            </Field>
+            <Field label="Contraseña nueva" required hint="Mínimo 8 caracteres">
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.nueva}
+                  onChange={(e) => setPass((f) => ({ ...f, nueva: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
+            </Field>
+            <Field label="Repite la contraseña" required>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.repetir}
+                  onChange={(e) => setPass((f) => ({ ...f, repetir: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
+            </Field>
+            <div className="sm:col-span-3">
+              <Button type="submit" loading={passSaving}>
+                Actualizar contraseña
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card className="border-red-300 after:bg-red-50 p-6 sm:p-8">
+          <h2 className="font-semibold text-red-800">Zona de riesgo</h2>
           <p className="mt-1 text-sm text-fg-muted">Eliminar tu cuenta borra tu perfil, postulaciones y certificados. Esta acción no se puede deshacer.</p>
           <Button variant="danger" size="sm" className="mt-4" onClick={() => setDeleteOpen(true)}>
             Eliminar mi cuenta
