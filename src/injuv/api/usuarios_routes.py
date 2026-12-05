@@ -80,7 +80,9 @@ def ver_foto(user_id: int, db: DbSession) -> FileResponse:
 
 
 @router.get("/me/postulaciones")
-def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user"))) -> list[dict[str, Any]]:
+def mis_postulaciones(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
+    # Lectura libre: una cuenta de organización conserva el acceso a su historial y certificados
+    # emitidos como voluntaria, aunque ya no pueda postular ni actuar como voluntaria.
     rows = db.execute(
         select(Postulacion, Oportunidad, Organizacion)
         .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)

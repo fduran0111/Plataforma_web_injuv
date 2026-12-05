@@ -27,7 +27,7 @@ export default function UserMenu() {
   const name = fullName(user);
   const links = [
     { href: "/perfil", label: "Mi perfil", icon: User, show: true },
-    { href: "/perfil/voluntariados", label: "Mis voluntariados", icon: HeartHandshake, show: user.rol === "user" },
+    { href: "/perfil/voluntariados", label: "Mis voluntariados", icon: HeartHandshake, show: user.rol === "user" && !user.organizacion },
     { href: "/organizacion", label: "Panel de organización", icon: Building2, show: !!user.organizacion },
     { href: "/admin", label: "Administración", icon: Shield, show: user.rol === "admin" },
   ].filter((l) => l.show);

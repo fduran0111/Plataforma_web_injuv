@@ -25,3 +25,9 @@ export function puedeTutorear(user: Usuario | null, op: OpPermisos): boolean {
 export function esAdminOrganizacion(user: Usuario | null): boolean {
   return user?.rol === "admin" || user?.organizacion?.rol === "admin";
 }
+
+/** La cuenta actúa como voluntaria (postular, confirmar, evaluar): rol "user" y sin organización
+ * propia ni afiliada. Las cuentas de organización conservan solo lectura de su historial. */
+export function esCuentaVoluntario(user: Usuario | null): boolean {
+  return !!user && user.rol === "user" && !user.organizacion;
+}
