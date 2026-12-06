@@ -29,6 +29,7 @@ from fastapi.responses import FileResponse, RedirectResponse, Response, Streamin
 
 from injuv.config import STORAGE_DIR
 
+FOTO_PERFIL_FOLDER = "perfiles_usuarios"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 DOC_EXTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".odt", ".ods", ".odp"}
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".wmv", ".flv", ".webm", ".mkv", ".m4v"}
@@ -65,7 +66,7 @@ _FIRMAS: dict[str, list] = {
 
 # Imágenes que cualquiera puede ver: se sirven desde el CDN de Cloudflare sin pasar por la API.
 PUBLIC_FOLDERS = {
-    "perfiles_usuarios",
+    FOTO_PERFIL_FOLDER,
     "logos_organizaciones",
     "banners_organizaciones",
     "imagenes_noticias",

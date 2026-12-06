@@ -31,7 +31,7 @@ export default function SiteFooter() {
           variants={{ hidden: { scaleX: 0 }, show: { scaleX: 1, transition: { duration: 0.6, ease: EASE, delay: 0.15 } } }}
         />
       </div>
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1.2fr] lg:px-8">
+      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1.2fr] lg:px-8">
         <m.div variants={COLUMNA}>
           <p className="font-display text-h3 text-papel">INJUV Voluntariado</p>
           <p className="mt-3 max-w-xs text-sm leading-relaxed">
@@ -48,26 +48,6 @@ export default function SiteFooter() {
                 </Link>
               </li>
             ))}
-          </ul>
-        </m.div>
-        <m.div variants={COLUMNA}>
-          <p className="font-display text-base text-papel">Organizaciones</p>
-          <ul className="mt-3 space-y-2 text-[15px]">
-            <li>
-              <Link href="/perfil/solicitud-organizacion" className={LINK}>
-                Registrar mi organización
-              </Link>
-            </li>
-            <li>
-              <Link href="/organizacion" className={LINK}>
-                Panel de organización
-              </Link>
-            </li>
-            <li>
-              <Link href="/organizacion/biblioteca" className={LINK}>
-                Proponer material a Biblioteca
-              </Link>
-            </li>
           </ul>
         </m.div>
         <m.div variants={COLUMNA}>

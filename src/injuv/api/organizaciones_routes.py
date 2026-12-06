@@ -13,7 +13,7 @@ from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResen
 from injuv.schemas.perfiles import MiembroBody, MiembroRolBody, OrganizacionBody, SolicitudOrganizacionBody
 from injuv.services import files, mailer, notificaciones, serializers
 from injuv.services.certificado import generar_certificado
-from injuv.services.catalogo import limpiar_rut, voluntariado_terminado
+from injuv.services.catalogo import ESTADO_DECLINADA, limpiar_rut, rechazo_participacion, voluntariado_terminado
 
 router = APIRouter(prefix="/organizaciones", tags=["Organizaciones"])
 
@@ -420,25 +420,20 @@ def agregar_miembro(
         raise HTTPException(status.HTTP_409_CONFLICT, "Esa cuenta ya es miembro de la organización")
     if u.organizacion_afiliada or db.scalar(select(Organizacion.id).where(Organizacion.id_usuario_org == u.id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Esa cuenta ya pertenece a otra organización")
-    vigentes = [
-        o.titulo
-        for o in db.scalars(
-            select(Oportunidad)
-            .join(Postulacion, Postulacion.oportunidad_id == Oportunidad.id)
-            .where(
-                Postulacion.usuario_id == u.id,
-                Postulacion.estado.in_(
-                    ("Pendiente de revisión", "Pre-seleccionado", "Etapa de entrevista", "En lista de espera", "Seleccionado")
-                ),
-            )
-        )
-        if not voluntariado_terminado(o)
+    # Postulaciones activas: en proceso o seleccionada, en voluntariados que no han terminado.
+    activas = [
+        p
+        for p, op in db.execute(
+            select(Postulacion, Oportunidad)
+            .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)
+            .where(Postulacion.usuario_id == u.id, Postulacion.estado.not_in(("No seleccionado", ESTADO_DECLINADA)))
+        ).all()
+        if not rechazo_participacion(p) and not voluntariado_terminado(op)
     ]
-    if vigentes:
+    if activas:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Esa cuenta tiene postulaciones vigentes en «{'», «'.join(vigentes)}». "
-            "Cuando terminen esos voluntariados podrás sumarla.",
+            "Esta persona tiene postulaciones activas como voluntaria y no puede unirse al equipo hasta que terminen",
         )
     u.organizacion_afiliada = org.id
     u.organizacion_rol = "miembro"

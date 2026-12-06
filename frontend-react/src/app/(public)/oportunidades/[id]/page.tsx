@@ -139,6 +139,8 @@ export default function OportunidadDetailPage() {
           </p>
         </div>
       );
+    if (user.organizacion)
+      return <Alert tone="blue">Las cuentas de organización no pueden postular a voluntariados.</Alert>;
     if (user.rol !== "user")
       return <Alert tone="blue">Solo las cuentas de voluntario pueden postular a voluntariados.</Alert>;
     return (
@@ -393,6 +395,10 @@ function PostularModal({
                                 const next = elegidas.includes(op) ? elegidas.filter((x) => x !== op) : [...elegidas, op];
                                 responder(q.id, opciones.filter((o) => next.includes(o)).join("\n"));
                               }}
+                              onClick={() => {
+                                // Opcional: clic en la opción ya elegida la deselecciona (queda en blanco).
+                                if (!varias && !q.obligatoria && respuestas[q.id] === op) responder(q.id, "");
+                              }}
                             />
                           ))}
                         </div>
@@ -416,12 +422,14 @@ function OpcionRespuesta({
   label,
   checked,
   onChange,
+  onClick,
 }: {
   tipo: "radio" | "checkbox";
   name: string;
   label: string;
   checked: boolean;
   onChange: () => void;
+  onClick?: () => void;
 }) {
   return (
     <label
@@ -431,7 +439,7 @@ function OpcionRespuesta({
         checked ? "border-tinta bg-brand-soft text-fg" : "border-tinta/20 bg-surface text-fg-secondary hover:border-tinta/50 hover:text-fg",
       )}
     >
-      <input type={tipo} name={name} checked={checked} onChange={onChange} className="sr-only" />
+      <input type={tipo} name={name} checked={checked} onChange={onChange} onClick={onClick} className="sr-only" />
       <span
         aria-hidden
         className={cn(

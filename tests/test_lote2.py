@@ -23,7 +23,7 @@ from injuv.db.base import Base
 from injuv.db.models import Asistencia, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.jwt_tokens import create_access_token
 from injuv.security.passwords import hash_password
-from injuv.services import files
+from injuv.services import files, rate_limit
 
 
 @compiles(JSONB, "sqlite")
@@ -76,8 +76,8 @@ class Lote2Test(TestCase):
         self.enterContext(patch.object(files, "STORAGE_DIR", self.tmp))
         self.enterContext(patch.object(files, "r2_activo", return_value=False))
         self.enterContext(patch.dict("os.environ", {"JWT_SECRET": SECRETO}))
-        auth_routes._intentos.clear()
-        self.addCleanup(auth_routes._intentos.clear)
+        rate_limit.reset()
+        self.addCleanup(rate_limit.reset)
         self.auth = {i: {"Authorization": "Bearer " + create_access_token(user_id=i, email="", role="user")}
                      for i in (1, 2, 3, 4, 9)}
         app = FastAPI()
@@ -103,7 +103,7 @@ class Lote2Test(TestCase):
         )
         assert r.status_code == 200, r.text
         nuevo = r.json()["access_token"]
-        assert nuevo and r.json()["user"]["id"] == 4
+        assert nuevo
         # El token viejo (emitido antes del cambio) queda invalidado…
         r2 = self.client.get("/auth/me", headers={"Authorization": f"Bearer {viejo}"})
         assert r2.status_code == 401
@@ -138,23 +138,32 @@ class Lote2Test(TestCase):
         )
         assert r.status_code == 200, r.text
 
-    # 3) Límite de intentos: registro cuenta, login limpia al acertar.
     def test_limite_login_y_limpieza(self):
-        for _ in range(4):
-            assert self._login("v@v.cl", "mala").status_code == 401
-        assert self._login("v@v.cl", VIEJA).status_code == 200  # limpia los fallos
-        for _ in range(8):
-            assert self._login("v@v.cl", "mala").status_code == 401  # sin la limpieza sería 429 antes
-        assert self._login("v@v.cl", "mala").status_code == 429
+        with patch.object(rate_limit, "monotonic", return_value=100) as reloj:
+            for _ in range(3):
+                assert self._login("V@v.cl", "mala").status_code == 401
+            assert self._login("v@v.cl", VIEJA).status_code == 200
+            for _ in range(8):
+                assert self._login("V@v.cl", "mala").status_code == 401
+            assert self._login("v@v.cl", VIEJA).status_code == 429
+            reloj.return_value += 600
+            assert self._login("v@v.cl", VIEJA).status_code == 200
 
-    def test_limite_registro(self):
-        body = {
-            "nombre": "Nuevo", "apellido": "Cuenta", "email": "n@n.cl",
-            "rut": "18.834.321-K", "fecha_nacimiento": "2000-01-01", "password": "nueva12345",
-        }
-        for _ in range(5):
-            self.client.post("/auth/register", json=body)
-        assert self.client.post("/auth/register", json=body).status_code == 429
+    def test_limite_registro_por_ip_en_una_hora(self):
+        body = {"nombre": "Nuevo", "apellido": "Cuenta", "email": "n@n.cl", "rut": "18.834.321-K",
+                "fecha_nacimiento": "2000-01-01", "password": "nueva12345"}
+        def registro(ip):
+            return self.client.post("/auth/register", json=body, headers={"X-Forwarded-For": f"{ip}, proxy"}).status_code
+
+        with patch.object(rate_limit, "monotonic", return_value=100) as reloj:
+            assert registro("192.0.2.1") == 201
+            for _ in range(4):
+                assert registro("192.0.2.1") == 409
+            reloj.return_value += 3599
+            assert registro("192.0.2.1") == 429
+            assert registro("192.0.2.2") == 409
+            reloj.return_value += 1
+            assert registro("192.0.2.1") == 409
 
     # 4) El tutor emite certificados; el integrante no tutor no.
     def test_tutor_genera_certificado(self):

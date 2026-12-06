@@ -9,7 +9,7 @@ from typing import Any
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 
-from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion
+from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion, require_voluntario
 from injuv.db.models import AcademiaDocumento, Asistencia, Notificacion, Oportunidad, Organizacion, Postulacion, ReporteResena, Usuario
 from injuv.db.session import new_session
 from injuv.schemas.oportunidades import AsistenciaDiaBody, CorreoMasivoBody, EncargadosBody, EstadoOportunidadBody, FechasBody, OportunidadBody, PostularBody
@@ -139,8 +139,7 @@ def _avisar_certificado_no_emitido(
 
 
 def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
-    """Genera el certificado de cada seleccionado que asistió todos los días con lista y aún no
-    lo tiene. Si faltó un día o no hay listas, no emite y avisa una sola vez al equipo."""
+    """Emite por asistencia completa a las listas del período, no por horas declaradas."""
     from injuv.services import certificado as certificado_service
     from injuv.services.catalogo import voluntariado_terminado
 
@@ -166,13 +165,14 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
         voluntario = db.get(Usuario, p.usuario_id)
         if not voluntario:
             continue
-        presencias = {a.fecha: a.presente for a in db.scalars(select(Asistencia).where(Asistencia.postulacion_id == p.id))}
-        faltantes = sorted(d for d in dias_lista if not presencias.get(d))
+        presentes = db.scalars(select(Asistencia.fecha).where(
+            Asistencia.postulacion_id == p.id, Asistencia.presente.is_(True)
+        ))
+        faltantes = sorted(dias_lista.difference(presentes))
         if not dias_lista or faltantes:
             detalle = (
-                "sin listas de asistencia"
-                if not dias_lista
-                else "sin asistencia registrada los días " + ", ".join(d.strftime("%d-%m-%Y") for d in faltantes)
+                "sin asistencia registrada los días " + ", ".join(d.strftime("%d-%m-%Y") for d in faltantes)
+                if faltantes else "sin listas de asistencia"
             )
             _avisar_certificado_no_emitido(db, op, org, p, voluntario, detalle)
             continue
@@ -252,7 +252,7 @@ def ensure_can_view(db: DbSession, op: Oportunidad, user: Usuario) -> Organizaci
     org = db.get(Organizacion, op.organizacion_id)
     if es_admin_organizacion(user, org):
         return org
-    if org and user.organizacion_afiliada == org.id and user.id in (op.encargados_ids or []):
+    if org and user.organizacion_afiliada == org.id:
         return org
     raise HTTPException(status.HTTP_403_FORBIDDEN, "No tienes permisos sobre esta oportunidad")
 
@@ -348,9 +348,13 @@ def listar(
 
 @router.get("/mias")
 def listar_de_mi_organizacion(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
-    """El administrador ve todos los voluntariados de su organización; un tutor, solo los que tiene a cargo."""
-    # Todo integrante ve los voluntariados de su organización; los que no tutorea, en modo lectura.
-    return listar(db, BackgroundTasks(), estado="todas", organizacion_id=org.id, limit=500)
+    """Todos los voluntariados de la organización; `puede_gestionar` indica si la cuenta puede operar
+    (administradora de la organización o tutora de ese voluntariado)."""
+    lista = listar(db, BackgroundTasks(), estado="todas", organizacion_id=org.id, limit=500)
+    admin_org = es_admin_organizacion(user, org)
+    for item in lista:
+        item["puede_gestionar"] = admin_org or user.id in (item.get("encargados_ids") or [])
+    return lista
 
 
 @router.get("/tutorias")
@@ -555,10 +559,21 @@ def eliminar(oportunidad_id: int, db: DbSession, user: CurrentUser) -> None:
     db.commit()
 
 
+def _exigir_no_admin(user: Usuario) -> None:
+    """Privacidad de los postulantes: el equipo INJUV solo ve la cantidad por voluntariado,
+    no sus datos personales."""
+    if is_admin(user.rol):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "El equipo INJUV solo ve la cantidad de postulantes de cada voluntariado",
+        )
+
+
 @router.get("/{oportunidad_id}/postulaciones")
 def postulantes(oportunidad_id: int, db: DbSession, user: CurrentUser, estado: str | None = None) -> list[dict[str, Any]]:
     op = get_oportunidad_or_404(db, oportunidad_id)
-    ensure_can_view_member(db, op, user)
+    _exigir_no_admin(user)
+    ensure_can_view(db, op, user)
     stmt = (
         select(Postulacion, Usuario)
         .outerjoin(Usuario, Usuario.id == Postulacion.usuario_id)
@@ -710,6 +725,7 @@ def postular(
     op = db.scalar(select(Oportunidad).where(Oportunidad.id == oportunidad_id).with_for_update())
     if not op:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Oportunidad no encontrada")
+    require_voluntario(db, user)
     if normalize_role(user.rol) != "user":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo las cuentas de voluntario pueden postular")
     existente = db.scalar(

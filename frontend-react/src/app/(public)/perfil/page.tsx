@@ -13,6 +13,7 @@ import { downloadFile, fileUrl } from "@/lib/api";
 import { ROL_LABEL } from "@/lib/constants";
 import { formatDate, formatNumber, fullName } from "@/lib/format";
 import type { CertificadoPersonal, PostulacionUsuario, Usuario } from "@/lib/types";
+import { useToast } from "@/providers/ToastProvider";
 
 type Modo = "perfil" | "datos" | "documentos";
 
@@ -109,12 +110,27 @@ function Perfil({ user }: { user: Usuario }) {
   const params = useSearchParams();
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
-  const esVoluntario = user.rol === "user";
-  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>(["user", "organizacion"].includes(user.rol) ? "/usuarios/me/postulaciones" : null);
+  const [descargando, setDescargando] = useState(false);
+  const toast = useToast();
+  async function descargarCV() {
+    setDescargando(true);
+    try {
+      await downloadFile("/usuarios/me/cv-social", "cv_social_voluntario.pdf");
+    } catch {
+      toast("No se pudo descargar tu CV Social. Inténtalo de nuevo.", "error");
+    } finally {
+      setDescargando(false);
+    }
+  }
+  const esVoluntario = user.rol === "user" && !user.organizacion;
+  // El historial se lee para cualquier cuenta: una cuenta de organización conserva en solo
+  // lectura sus postulaciones y certificados anteriores, aunque ya no pueda postular.
+  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
 
   const ubicacion = [user.comuna, user.ciudad, user.region].filter(Boolean).join(", ");
   const edadUsuario = edad(user.fecha_nacimiento);
-  const lista = esVoluntario ? postulaciones ?? [] : [];
+  const lista = postulaciones ?? [];
+  const tieneHistorial = esVoluntario || lista.length > 0;
   const proyectos = lista.filter((p) => p.estado === "Seleccionado").length;
   const certificados = lista.filter((p) => p.tiene_certificado).length + user.certificados_personales.length;
 
@@ -170,6 +186,11 @@ function Perfil({ user }: { user: Usuario }) {
                   </span>
                 )}
               </div>
+              {tieneHistorial && (
+                <Button variant="outline" className="mt-4" loading={descargando} onClick={descargarCV}>
+                  <Download aria-hidden className="h-4 w-4" /> Descargar CV Social
+                </Button>
+              )}
             </div>
           </div>
         </section>
@@ -203,7 +224,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          {(esVoluntario || (postulaciones?.length ?? 0) > 0) && <Link href="/perfil/voluntariados" className="group block">
+          {esVoluntario && <Link href="/perfil/voluntariados" className="group block">
             <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
                 <HeartHandshake className="h-6 w-6" />
@@ -224,7 +245,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           </Link>}
 
-          {esVoluntario && <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">
               <Star className="h-5 w-5 text-ambar" /> Reseñas y referencias
             </h2>
@@ -234,7 +255,7 @@ function Perfil({ user }: { user: Usuario }) {
 
         {/* Columna derecha */}
         <aside className="space-y-6">
-          {esVoluntario && <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-fg">Estadísticas de voluntariado</h2>
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-brand-soft p-4 text-center">

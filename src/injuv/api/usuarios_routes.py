@@ -3,9 +3,10 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select
 
 from injuv.api.auth_routes import session_payload
@@ -16,28 +17,37 @@ from injuv.schemas.perfiles import EliminarCuentaBody, PerfilUsuarioBody
 from injuv.security.passwords import verify_password
 from injuv.services import files, serializers
 from injuv.services.cuentas import eliminar_usuario
+from injuv.services.cv_social import generar_cv_social
 
 router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
 
-FOTO_FOLDER = "perfiles_usuarios"
+FOTO_FOLDER = files.FOTO_PERFIL_FOLDER
 CERT_PERSONAL_FOLDER = "certificados_personales"
 TipoCertificado = Literal["antecedentes", "inhabilidades"]
 
 
+@router.get("/me/cv-social", response_class=Response, responses={200: {"content": {"application/pdf": {}}}})
+def descargar_cv_social(user: CurrentUser, db: DbSession) -> Response:
+    nombre = "_".join("".join(c if c.isalnum() else " " for c in f"{user.nombre or ''} {user.apellido or ''}").split())
+    archivo = quote(f"cv_social_{nombre or 'voluntario'}.pdf")
+    return Response(generar_cv_social(db, user), media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{archivo}",
+        "Cache-Control": "private, no-store",
+    })
+
+
 @router.put("/me")
 def actualizar_perfil(body: PerfilUsuarioBody, user: CurrentUser, db: DbSession) -> dict[str, Any]:
-    email = body.email.lower()
+    email = body.email.strip().lower()
+    if email != (user.email or "").strip().lower() and (
+        not body.password_actual or not verify_password(body.password_actual, user.password_hash)
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Debes ingresar tu contraseña actual para cambiar el correo")
     otro = db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email, Usuario.id != user.id))
     if otro:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese email ya está en uso por otra cuenta")
     # exclude_unset: clientes que no envíen un campo no lo sobrescriben con null.
-    cambios = body.model_dump(exclude_unset=True)
-    if cambios.get("email") and email != user.email:
-        if not body.password_actual or not verify_password(body.password_actual, user.password_hash):
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "Para cambiar tu correo confirma tu contraseña actual"
-            )
-    for field, value in cambios.items():
+    for field, value in body.model_dump(exclude_unset=True, exclude={"password_actual"}).items():
         setattr(user, field, email if field == "email" else value)
     db.commit()
     return session_payload(db, user)
@@ -87,7 +97,9 @@ def ver_foto(user_id: int, db: DbSession) -> FileResponse:
 
 
 @router.get("/me/postulaciones")
-def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user", "organizacion"))) -> list[dict[str, Any]]:
+def mis_postulaciones(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
+    # Lectura libre: una cuenta de organización conserva el acceso a su historial y certificados
+    # emitidos como voluntaria, aunque ya no pueda postular ni actuar como voluntaria.
     rows = db.execute(
         select(Postulacion, Oportunidad, Organizacion)
         .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)

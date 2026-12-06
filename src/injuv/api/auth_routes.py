@@ -1,22 +1,42 @@
 """Registro, inicio de sesión y perfil de la sesión actual (JWT)."""
 from __future__ import annotations
 
-import time
-from datetime import datetime
+import hashlib
+import os
+import secrets
+from datetime import datetime, timedelta
+from html import escape
 from typing import Any
 
-from fastapi import Request, APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 
 from injuv.api.deps import CurrentUser, DbSession, organizacion_de_usuario
-from injuv.db.models import Organizacion, Usuario
-from injuv.schemas.auth import ChangePasswordBody, LoginBody, RegisterBody
+from injuv.db.models import Organizacion, TokenRestablecimiento, Usuario
+from injuv.schemas.auth import ChangePasswordBody, LoginBody, RecuperarBody, RegisterBody, RestablecerBody
 from injuv.security.jwt_tokens import create_access_token
 from injuv.security.passwords import hash_password, needs_rehash, verify_password
 from injuv.security.rbac import normalize_role
-from injuv.services import serializers
+from injuv.services import mailer, rate_limit, serializers
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+
+DEMASIADOS_INTENTOS = "Demasiados intentos. Espera unos minutos e inténtalo de nuevo"
+
+
+def _ip(request: Request) -> str:
+    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+    return ip or (request.client.host if request.client else "?")
+
+
+def _limitar(request: Request, correo: str) -> None:
+    ip = _ip(request)
+    if not rate_limit.permitido(f"ip:{ip}") or not rate_limit.permitido(f"correo:{correo.lower()}"):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
+
+
+def _frontend_url() -> str:
+    return (os.getenv("FRONTEND_URL") or "http://localhost:3000").rstrip("/")
 
 
 def session_payload(db: DbSession, user: Usuario) -> dict[str, Any]:
@@ -31,34 +51,10 @@ def _token_response(db: DbSession, user: Usuario) -> dict[str, Any]:
     return {"access_token": token, "token_type": "bearer", "user": session_payload(db, user)}
 
 
-# M9: límite de intentos en memoria por IP+correo (proceso único; Render corre un worker)
-_intentos: dict[tuple[str, str], list[float]] = {}
-
-
-def _ip(request: Request) -> str:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        return xff.split(",")[0].strip()
-    return request.client.host if request.client else "?"
-
-
-def _limite(request: Request, clave: str, maximo: int, ventana: int) -> list[float]:
-    key = (_ip(request), clave)
-    ahora = time.time()
-    lista = [x for x in _intentos.get(key, []) if ahora - x < ventana]
-    _intentos[key] = lista
-    if len(lista) >= maximo:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
-        )
-    return lista
-
-
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, Any]:
-    intentos = _limite(request, "registro", 5, 3600)
-    intentos.append(time.time())
+    if not rate_limit.permitido(f"registro:{_ip(request)}", maximo=5, ventana=3600):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
     email = body.email.lower()
     if db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "El email ya está registrado")
@@ -85,13 +81,14 @@ def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, A
 
 
 @router.post("/login")
-def login(body: LoginBody, db: DbSession, request: Request) -> dict[str, Any]:
-    intentos = _limite(request, body.email.lower(), 8, 600)
-    user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
+def login(body: LoginBody, request: Request, db: DbSession) -> dict[str, Any]:
+    correo = body.email.lower()
+    if not rate_limit.permitido(f"login:{correo}:{_ip(request)}", maximo=8):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
+    user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == correo))
     if not user or not verify_password(body.password, user.password_hash):
-        intentos.append(time.time())
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
-    intentos.clear()  # un ingreso correcto limpia los fallos de ese correo
+    rate_limit.limpiar_login(correo)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
         db.commit()
@@ -108,7 +105,60 @@ def change_password(body: ChangePasswordBody, user: CurrentUser, db: DbSession) 
     if not verify_password(body.password_actual, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La contraseña actual no es correcta")
     user.password_hash = hash_password(body.password_nueva)
-    user.password_changed_at = datetime.now()  # invalida sesiones anteriores al cambio
+    user.password_changed_at = datetime.now()
     db.commit()
-    db.refresh(user)
-    return _token_response(db, user)  # esta sesión sigue viva con un token nuevo
+    # Token nuevo para no cerrar la sesión actual: los demás JWT quedan revocados por la marca.
+    return {
+        "message": "Contraseña actualizada",
+        "access_token": create_access_token(user_id=user.id, email=user.email or "", role=normalize_role(user.rol)),
+        "token_type": "bearer",
+    }
+
+
+MENSAJE_RECUPERAR = "Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña"
+
+
+@router.post("/recuperar")
+def recuperar(body: RecuperarBody, request: Request, db: DbSession) -> dict[str, str]:
+    """Genera un enlace de restablecimiento de un solo uso (30 min). Misma respuesta
+    exista o no el correo, para no revelar qué cuentas existen."""
+    _limitar(request, body.email)
+    user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
+    if user and user.email:
+        token = secrets.token_urlsafe(32)
+        db.add(TokenRestablecimiento(
+            usuario_id=user.id,
+            token_hash=hashlib.sha256(token.encode()).hexdigest(),
+            expira_en=datetime.now() + timedelta(minutes=30),
+        ))
+        db.commit()
+        enlace = f"{_frontend_url()}/restablecer?token={token}"
+        mailer.send_email(
+            user.email,
+            "Restablece tu contraseña",
+            "Restablece tu contraseña",
+            f"<p>Hola <strong>{escape((user.nombre or '') or 'voluntario/a')}</strong>,</p>"
+            f"<p>Recibimos una solicitud para restablecer la contraseña de tu cuenta. "
+            f"El enlace es de un solo uso y vence en 30 minutos:</p>"
+            f'<p><a href="{escape(enlace)}">{escape(enlace)}</a></p>'
+            f"<p>Si no fuiste tú, puedes ignorar este correo: tu contraseña no cambia.</p>",
+        )
+    return {"message": MENSAJE_RECUPERAR}
+
+
+@router.post("/restablecer")
+def restablecer(body: RestablecerBody, request: Request, db: DbSession) -> dict[str, Any]:
+    _limitar(request, body.token[:40])
+    fila = db.scalar(
+        select(TokenRestablecimiento).where(TokenRestablecimiento.token_hash == hashlib.sha256(body.token.encode()).hexdigest())
+    )
+    if not fila or fila.usado_en is not None or fila.expira_en < datetime.now():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El enlace no es válido o ya venció. Pide uno nuevo.")
+    user = db.get(Usuario, fila.usuario_id)
+    if not user:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "El enlace no es válido o ya venció. Pide uno nuevo.")
+    fila.usado_en = datetime.now()
+    user.password_hash = hash_password(body.password_nueva)
+    user.password_changed_at = datetime.now()
+    db.commit()
+    return {"message": "Contraseña actualizada. Ya puedes iniciar sesión con la nueva."}

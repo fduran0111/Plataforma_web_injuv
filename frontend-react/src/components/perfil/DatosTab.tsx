@@ -1,12 +1,11 @@
 "use client";
 
 import { Camera, Trash2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Alert, Avatar, Button, Card, Field, Input, Modal, PasswordInput, Select, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiFetch, fileUrl, storeToken } from "@/lib/api";
+import { apiFetch, AUTH_TOKEN_STORAGE_KEY, fileUrl, storeToken } from "@/lib/api";
 import { fullName } from "@/lib/format";
 import type { Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -17,7 +16,6 @@ const SEXOS = ["Femenino", "Masculino", "Otro", "Prefiero no decir"];
 export default function DatosTab({ user }: { user: Usuario }) {
   const { setUser, logout } = useAuth();
   const toast = useToast();
-  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({ ...user });
   const [saving, setSaving] = useState(false);
@@ -26,9 +24,11 @@ export default function DatosTab({ user }: { user: Usuario }) {
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pwdCorreo, setPwdCorreo] = useState("");
-  const [pwdForm, setPwdForm] = useState({ actual: "", nueva: "", repite: "" });
-  const [pwdBusy, setPwdBusy] = useState(false);
+  const [emailPassword, setEmailPassword] = useState("");
+  const [pass, setPass] = useState({ actual: "", nueva: "", repetir: "" });
+  const [passSaving, setPassSaving] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
+  const cambiaEmail = form.email.trim().toLowerCase() !== user.email.toLowerCase();
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -38,14 +38,12 @@ export default function DatosTab({ user }: { user: Usuario }) {
     setError(null);
     setSaving(true);
     try {
-      const cambiaCorreo = form.email.trim().toLowerCase() !== user.email.toLowerCase();
       const updated = await apiFetch<Usuario>("/usuarios/me", {
         method: "PUT",
         body: {
           nombre: form.nombre,
           apellido: form.apellido,
           email: form.email,
-          password_actual: cambiaCorreo ? pwdCorreo : undefined,
           telefono: form.telefono || null,
           region: form.region || null,
           ciudad: form.ciudad || null,
@@ -53,14 +51,40 @@ export default function DatosTab({ user }: { user: Usuario }) {
           sexo: form.sexo || null,
           fecha_nacimiento: form.fecha_nacimiento || null,
           acerca_de: form.acerca_de || null,
+          password_actual: cambiaEmail ? emailPassword : null,
         },
       });
       setUser(updated);
+      setEmailPassword("");
       toast("Datos guardados");
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function cambiarPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPassError(null);
+    if (pass.nueva !== pass.repetir) {
+      setPassError("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setPassSaving(true);
+    try {
+      // El backend revoca las sesiones anteriores y devuelve un token nuevo para esta.
+      const res = await apiFetch<{ message: string; access_token?: string }>("/auth/password", {
+        method: "PUT",
+        body: { password_actual: pass.actual, password_nueva: pass.nueva },
+      });
+      if (res.access_token) storeToken(res.access_token, !!window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY));
+      toast("Contraseña actualizada");
+      setPass({ actual: "", nueva: "", repetir: "" });
+    } catch (err) {
+      setPassError((err as Error).message);
+    } finally {
+      setPassSaving(false);
     }
   }
 
@@ -105,40 +129,12 @@ export default function DatosTab({ user }: { user: Usuario }) {
     }
   }
 
-  async function cambiarPassword(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    if (pwdForm.nueva.length < 8) {
-      setError("La contraseña nueva debe tener al menos 8 caracteres");
-      return;
-    }
-    if (pwdForm.nueva !== pwdForm.repite) {
-      setError("Las contraseñas nuevas no coinciden");
-      return;
-    }
-    setPwdBusy(true);
-    try {
-      const res = await apiFetch<{ access_token: string; user: Usuario }>("/auth/password", {
-        method: "PUT",
-        body: { password_actual: pwdForm.actual, password_nueva: pwdForm.nueva },
-      });
-      storeToken(res.access_token, window.localStorage.getItem("injuv_access_token") !== null);
-      setUser(res.user);
-      setPwdForm({ actual: "", nueva: "", repite: "" });
-      toast("Contraseña actualizada. Tus otras sesiones se cerraron.");
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setPwdBusy(false);
-    }
-  }
-
   async function eliminarCuenta() {
     setDeleting(true);
     try {
       await apiFetch("/usuarios/me", { method: "DELETE", body: { password } });
       logout();
-      router.replace("/");
+      window.location.assign("/");
     } catch (err) {
       toast((err as Error).message, "error");
       setDeleting(false);
@@ -180,9 +176,17 @@ export default function DatosTab({ user }: { user: Usuario }) {
             <Field label="Correo electrónico" required>
               {(id) => <Input id={id} type="email" required value={form.email} onChange={set("email")} />}
             </Field>
-            {form.email.trim().toLowerCase() !== user.email.toLowerCase() && (
-              <Field label="Confirma tu contraseña" required hint="Necesaria para cambiar el correo de tu cuenta.">
-                {(id) => <PasswordInput id={id} required value={pwdCorreo} onChange={(e) => setPwdCorreo(e.target.value)} autoComplete="current-password" />}
+            {cambiaEmail && (
+              <Field label="Contraseña actual" required hint="La pedimos para confirmar el cambio de correo">
+                {(id) => (
+                  <PasswordInput
+                    id={id}
+                    required
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                )}
               </Field>
             )}
             <Field label="Teléfono">
@@ -225,25 +229,52 @@ export default function DatosTab({ user }: { user: Usuario }) {
           <h2 className="font-semibold text-fg">Cambiar contraseña</h2>
           <p className="mt-1 text-sm text-fg-muted">Al cambiarla se cerrarán tus otras sesiones activas.</p>
           <form onSubmit={cambiarPassword} className="mt-5 grid gap-4 sm:grid-cols-3">
+            {passError && <Alert className="sm:col-span-3">{passError}</Alert>}
             <Field label="Contraseña actual" required>
-              {(id) => <PasswordInput id={id} required value={pwdForm.actual} onChange={(e) => setPwdForm((f) => ({ ...f, actual: e.target.value }))} autoComplete="current-password" />}
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  value={pass.actual}
+                  onChange={(e) => setPass((f) => ({ ...f, actual: e.target.value }))}
+                  autoComplete="current-password"
+                />
+              )}
             </Field>
-            <Field label="Contraseña nueva" required hint="Mínimo 8 caracteres.">
-              {(id) => <PasswordInput id={id} required minLength={8} value={pwdForm.nueva} onChange={(e) => setPwdForm((f) => ({ ...f, nueva: e.target.value }))} autoComplete="new-password" />}
+            <Field label="Contraseña nueva" required hint="Mínimo 8 caracteres">
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.nueva}
+                  onChange={(e) => setPass((f) => ({ ...f, nueva: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
             </Field>
             <Field label="Repite la contraseña" required>
-              {(id) => <PasswordInput id={id} required minLength={8} value={pwdForm.repite} onChange={(e) => setPwdForm((f) => ({ ...f, repite: e.target.value }))} autoComplete="new-password" />}
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.repetir}
+                  onChange={(e) => setPass((f) => ({ ...f, repetir: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
             </Field>
             <div className="sm:col-span-3">
-              <Button type="submit" loading={pwdBusy}>
+              <Button type="submit" loading={passSaving}>
                 Actualizar contraseña
               </Button>
             </div>
           </form>
         </Card>
 
-        <Card className="border-red-200 p-6 sm:p-8">
-          <h2 className="font-semibold text-red-700">Zona de riesgo</h2>
+        <Card className="border-red-300 after:bg-red-50 p-6 sm:p-8">
+          <h2 className="font-semibold text-red-800">Zona de riesgo</h2>
           <p className="mt-1 text-sm text-fg-muted">Eliminar tu cuenta borra tu perfil, postulaciones y certificados. Esta acción no se puede deshacer.</p>
           <Button variant="danger" size="sm" className="mt-4" onClick={() => setDeleteOpen(true)}>
             Eliminar mi cuenta

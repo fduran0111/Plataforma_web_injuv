@@ -148,12 +148,14 @@ export default function AdminResenasPage() {
             <Card className="divide-y divide-tinta/10 overflow-hidden p-0">
               {visibles.map((r) => (
                 <article key={r.id} className="flex gap-4 px-5 py-4 transition-colors duration-150 hover:bg-papel-strong/40 sm:px-6">
-                  <Avatar name={r.usuario_nombre} size={40} className="mt-0.5 shrink-0 self-start" />
+                  <span className="mt-0.5 shrink-0 self-start rounded-full">
+                    <Avatar name={r.usuario_nombre} size={40} />
+                  </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-sm text-fg-secondary">
-                          <span className="font-semibold text-fg">{r.usuario_nombre}</span>{" "}
+                          <strong className="font-semibold text-fg">{r.usuario_nombre}</strong>{" "}
                           para{" "}
                           {r.organizacion_id != null ? (
                             <Link href={`/organizaciones/${r.organizacion_id}`} target="_blank" className="font-semibold text-brand underline-offset-2 hover:underline">

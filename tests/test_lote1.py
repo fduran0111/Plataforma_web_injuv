@@ -147,13 +147,10 @@ class Lote1Test(TestCase):
     def _notificaciones_asistencia(self) -> list[Notificacion]:
         return list(self.db.scalars(select(Notificacion).where(Notificacion.tipo == "certificado_asistencia")))
 
-    def test_certificado_solo_con_asistencia_completa(self):
-        hoy = date.today()
+    def test_certificado_con_asistencia_completa_aun_sin_horas(self):
         p = self._postulacion(3, 3, "Seleccionado", "Confirmado")
-        self.db.add_all([
-            Asistencia(postulacion_id=p.id, fecha=hoy - timedelta(days=3), presente=True),
-            Asistencia(postulacion_id=p.id, fecha=hoy - timedelta(days=2), presente=True),
-        ])
+        for dias in (2, 3):
+            self.db.add(Asistencia(postulacion_id=p.id, fecha=date.today() - timedelta(days=dias), presente=True))
         self.db.commit()
         emitidos = oportunidades_routes.emitir_certificados_pendientes(self.db, self.db.get(Oportunidad, 3))
         self.assertEqual(emitidos, 1)
@@ -161,12 +158,14 @@ class Lote1Test(TestCase):
         self.assertTrue((self.tmp / "certificados_voluntarios" / p.ruta_certificado_pdf).is_file())
         self.assertEqual(self._notificaciones_asistencia(), [])
 
-    def test_falta_un_dia_no_emite_y_notifica_una_sola_vez(self):
-        hoy = date.today()
-        p = self._postulacion(4, 3, "Seleccionado", "Confirmado")
+    def test_lista_sin_presencia_no_emite_aunque_cumpla_horas(self):
+        p = self._postulacion(4, 3, "Seleccionado", "Confirmado", horas_voluntariado=40)
+        otro = self._postulacion(3, 3, "Pendiente de revisión")
+        inicio = self.db.get(Oportunidad, 3).fecha_inicio_voluntariado
         self.db.add_all([
-            Asistencia(postulacion_id=p.id, fecha=hoy - timedelta(days=3), presente=True),
-            Asistencia(postulacion_id=p.id, fecha=hoy - timedelta(days=2), presente=False),
+            Asistencia(postulacion_id=p.id, fecha=inicio, presente=True),
+            Asistencia(postulacion_id=p.id, fecha=inicio + timedelta(days=1), presente=False),
+            Asistencia(postulacion_id=otro.id, fecha=inicio + timedelta(days=2), presente=True),
         ])
         self.db.commit()
         op = self.db.get(Oportunidad, 3)
@@ -174,14 +173,17 @@ class Lote1Test(TestCase):
         self.assertFalse(self.db.get(Postulacion, p.id).tiene_certificado)
         notifs = self._notificaciones_asistencia()
         self.assertEqual({n.usuario_id for n in notifs}, {1, 2})  # dueña + encargado
-        self.assertIn("sin asistencia registrada los días", notifs[0].texto)
+        for dias in (1, 2):
+            self.assertIn((inicio + timedelta(days=dias)).strftime("%d-%m-%Y"), notifs[0].texto)
         # Segunda pasada: no repite la notificación.
         self.assertEqual(oportunidades_routes.emitir_certificados_pendientes(self.db, op), 0)
         self.assertEqual(len(self._notificaciones_asistencia()), len(notifs))
 
-    def test_sin_listas_no_emite_y_notifica_una_sola_vez(self):
-        self._postulacion(4, 3, "Seleccionado", "Confirmado")
+    def test_sin_listas_del_periodo_no_emite_y_notifica_una_sola_vez(self):
+        p = self._postulacion(4, 3, "Seleccionado", "Confirmado", horas_voluntariado=40)
         op = self.db.get(Oportunidad, 3)
+        self.db.add(Asistencia(postulacion_id=p.id, fecha=op.fecha_inicio_voluntariado - timedelta(days=1), presente=True))
+        self.db.commit()
         self.assertEqual(oportunidades_routes.emitir_certificados_pendientes(self.db, op), 0)
         notifs = self._notificaciones_asistencia()
         self.assertEqual({n.usuario_id for n in notifs}, {1, 2})

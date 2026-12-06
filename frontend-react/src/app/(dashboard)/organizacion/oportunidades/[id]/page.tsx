@@ -31,7 +31,7 @@ export default function PostulantesPage() {
   const [sending, setSending] = useState(false);
 
   const preguntasFiltrables = (op.data?.preguntas ?? []).filter((q) => q.tipo !== "texto");
-  const voluntarios = (postulantes.data ?? []).filter((p) => !p.es_encargado);
+  const voluntarios = postulantes.data ?? [];
   const lista = voluntarios.filter(
     (p) =>
       (estadoFiltro === "todos" || p.estado === estadoFiltro) &&
@@ -119,7 +119,7 @@ export default function PostulantesPage() {
 
       {soloLectura && (
         <Alert tone="blue" className="mt-4">
-          Estás viendo este voluntariado en <strong>modo lectura</strong>. Solo sus tutores y el administrador de la organización pueden registrar asistencia y horas.
+          Estás viendo este voluntariado en <strong>modo lectura</strong>. Solo el tutor del voluntariado o un administrador de la organización puede hacer esto.
         </Alert>
       )}
       {modo === "tutor" && (
@@ -171,7 +171,6 @@ export default function PostulantesPage() {
           lista.map((p) => <PostulanteCard key={p.id} p={p} oportunidadTitulo={o.titulo} preguntas={o.preguntas} modo={modo} onChanged={(next) => postulantes.setData((prev) => (prev ?? []).map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />)
         )}
       </div>
-
 
       <Modal
         open={correoOpen}
