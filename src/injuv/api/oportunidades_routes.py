@@ -82,20 +82,6 @@ def cerrar_convocatorias_vencidas(db: DbSession) -> None:
         db.commit()
 
 
-def _dias_con_lista(db: DbSession, op: Oportunidad) -> set[date]:
-    """Fechas dentro del período del voluntariado en las que se pasó lista de asistencia."""
-    stmt = (
-        select(Asistencia.fecha)
-        .join(Postulacion, Postulacion.id == Asistencia.postulacion_id)
-        .where(Postulacion.oportunidad_id == op.id)
-    )
-    if op.fecha_inicio_voluntariado:
-        stmt = stmt.where(Asistencia.fecha >= op.fecha_inicio_voluntariado)
-    if op.fecha_fin_voluntariado:
-        stmt = stmt.where(Asistencia.fecha <= op.fecha_fin_voluntariado)
-    return set(db.scalars(stmt.distinct()).all())
-
-
 def _avisar_certificado_no_emitido(
     db: DbSession, op: Oportunidad, org: Organizacion | None, p: Postulacion, voluntario: Usuario, detalle: str
 ) -> None:
@@ -119,15 +105,15 @@ def _avisar_certificado_no_emitido(
         db,
         destinatarios,
         "certificado_asistencia",
-        "Certificado pendiente por asistencia",
+        "Certificado pendiente",
         f"{serializers.nombre_completo(voluntario)}: {detalle} en «{op.titulo}»",
         f"/organizacion/oportunidades/{op.id}",
     )
 
 
 def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
-    """Genera el certificado de cada seleccionado que asistió todos los días con lista y aún no
-    lo tiene. Si faltó un día o no hay listas, no emite y avisa una sola vez al equipo."""
+    """Genera el certificado de cada seleccionado que cumplió las horas del voluntariado y aún
+    no lo tiene. Si no alcanza las horas requeridas, no emite y avisa una sola vez al equipo."""
     from injuv.services import certificado as certificado_service
     from injuv.services.catalogo import voluntariado_terminado
 
@@ -148,20 +134,17 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
     ]
     if not pendientes:
         return 0
-    dias_lista = _dias_con_lista(db, op)
+    requeridas = op.horas_voluntariado or 0
     for p in pendientes:
         voluntario = db.get(Usuario, p.usuario_id)
         if not voluntario:
             continue
-        presencias = {a.fecha: a.presente for a in db.scalars(select(Asistencia).where(Asistencia.postulacion_id == p.id))}
-        faltantes = sorted(d for d in dias_lista if not presencias.get(d))
-        if not dias_lista or faltantes:
-            detalle = (
-                "sin listas de asistencia"
-                if not dias_lista
-                else "sin asistencia registrada los días " + ", ".join(d.strftime("%d-%m-%Y") for d in faltantes)
+        registradas = p.horas_voluntariado or 0
+        if registradas < requeridas:
+            _avisar_certificado_no_emitido(
+                db, op, org, p, voluntario,
+                f"{registradas} de {requeridas} horas requeridas registradas",
             )
-            _avisar_certificado_no_emitido(db, op, org, p, voluntario, detalle)
             continue
         if plantilla:
             pdf = certificado_service.estampar_sobre_plantilla(plantilla, p, op, org, voluntario)
