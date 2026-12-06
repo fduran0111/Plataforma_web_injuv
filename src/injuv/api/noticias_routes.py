@@ -109,7 +109,7 @@ async def crear(
         resumen=resumen.strip() or None,
         estado=_validar_estado(estado, principal),
         autor_id=admin.id,
-        fecha_publicacion=now,
+        fecha_publicacion=now if _validar_estado(estado, principal) == "activa" else None,
         created_at=now,
         updated_at=now,
     )
@@ -140,6 +140,8 @@ async def actualizar(
     n.titulo, n.contenido = titulo.strip(), contenido.strip()
     n.resumen = resumen.strip() or None
     n.estado = _validar_estado(estado, principal)
+    if n.estado == "activa" and not n.fecha_publicacion:
+        n.fecha_publicacion = datetime.now()
     anterior = n.imagen_noticia
     if imagen and imagen.filename:
         n.imagen_noticia, _, _ = await files.save_upload(imagen, IMG_FOLDER, "noticia", files.IMAGE_EXTS, 5)

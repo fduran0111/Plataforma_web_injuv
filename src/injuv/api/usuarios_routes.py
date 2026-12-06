@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 
 from injuv.api.auth_routes import session_payload
 from injuv.api.deps import CurrentUser, DbSession, require_roles
+from injuv.api.oportunidades_routes import _dias_con_lista, _dias_presentes
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.schemas.perfiles import EliminarCuentaBody, PerfilUsuarioBody
 from injuv.security.passwords import verify_password
@@ -30,7 +31,13 @@ def actualizar_perfil(body: PerfilUsuarioBody, user: CurrentUser, db: DbSession)
     if otro:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese email ya está en uso por otra cuenta")
     # exclude_unset: clientes que no envíen un campo no lo sobrescriben con null.
-    for field, value in body.model_dump(exclude_unset=True).items():
+    cambios = body.model_dump(exclude_unset=True)
+    if cambios.get("email") and email != user.email:
+        if not body.password_actual or not verify_password(body.password_actual, user.password_hash):
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Para cambiar tu correo confirma tu contraseña actual"
+            )
+    for field, value in cambios.items():
         setattr(user, field, email if field == "email" else value)
     db.commit()
     return session_payload(db, user)
@@ -80,7 +87,7 @@ def ver_foto(user_id: int, db: DbSession) -> FileResponse:
 
 
 @router.get("/me/postulaciones")
-def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user"))) -> list[dict[str, Any]]:
+def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user", "organizacion"))) -> list[dict[str, Any]]:
     rows = db.execute(
         select(Postulacion, Oportunidad, Organizacion)
         .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)
@@ -88,7 +95,14 @@ def mis_postulaciones(db: DbSession, user: Usuario = Depends(require_roles("user
         .where(Postulacion.usuario_id == user.id)
         .order_by(Postulacion.created_at.desc().nullslast())
     ).all()
-    return [serializers.postulacion_para_usuario(p, op, org) for p, op, org in rows]
+    return [
+        {
+            **serializers.postulacion_para_usuario(p, op, org),
+            "dias_asistidos": _dias_presentes(db, op, p),
+            "dias_con_lista": len(_dias_con_lista(db, op)),
+        }
+        for p, op, org in rows
+    ]
 
 
 @router.post("/me/certificados")

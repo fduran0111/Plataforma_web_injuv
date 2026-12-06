@@ -104,7 +104,7 @@ export default function AdminRepositorioPage() {
         body.append("oportunidad_id", actividad);
       }
       await apiFetch(`/admin/repositorio/${form.seccion}`, { method: "POST", body });
-      toast(form.seccion === "biblioteca" ? "Documento en revisión" : "Material publicado para los seleccionados");
+      toast("Documento publicado");
       setUploadOpen(false);
       setForm({ ...form, nombre_archivo: "", descripcion: "", autor: "" });
       if (fileRef.current) fileRef.current.value = "";
@@ -136,11 +136,11 @@ export default function AdminRepositorioPage() {
       <PageHeader
         title="Repositorio"
         description="Revisa los aportes para la Biblioteca pública y gestiona los materiales de aprendizaje de cada voluntariado."
-        actions={
-          <Button onClick={() => { setForm(f => ({ ...f, seccion: tab })); setUploadOpen(true); }}>
+        actions={tab === "biblioteca" ? (
+          <Button onClick={() => { setForm(f => ({ ...f, seccion: "biblioteca" })); setUploadOpen(true); }}>
             <Upload className="h-4 w-4" /> Subir documento
           </Button>
-        }
+        ) : null}
       />
       <div role="group" aria-label="Sección del repositorio" className="mb-6 grid gap-3 sm:grid-cols-2 sm:gap-4">
         {(["biblioteca", "academia"] as const).map(t => {
@@ -194,6 +194,11 @@ export default function AdminRepositorioPage() {
         : <Select aria-label="Estado" placeholder="Todos los estados" value={filtro} onChange={e => setFiltro(e.target.value)}
             options={Object.entries(ESTADO_DOC_LABEL).map(([value,label]) => ({value,label}))} />}
       </div>
+      {tab === "academia" && (
+        <p className="px-4 pt-3 text-sm text-fg-muted sm:px-6">
+          Solo lectura: cada organización administra el material de sus voluntariados.
+        </p>
+      )}
       {data && !docs.length && <EmptyState icon={FileText} title="Sin documentos" />}
       {!!docs.length && (
       <ul className="divide-y divide-tinta/[0.07]">
@@ -220,9 +225,11 @@ export default function AdminRepositorioPage() {
                 <Button size="sm" variant="secondary" className="min-h-10" aria-label={`Descargar ${d.nombre_archivo}`} onClick={() => downloadFile(`/repositorio/${d.seccion}/${d.id}/descargar`, d.nombre_archivo)}>
                   <Download className="h-4 w-4" /> Descargar
                 </Button>
-                <Button size="sm" variant="ghost" title="Eliminar documento" className="min-h-10 min-w-10 text-fg-muted hover:bg-brand-red/10 hover:text-brand-red" onClick={() => setDeleting(d)} aria-label={`Eliminar ${d.nombre_archivo}`}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
+                {d.seccion === "biblioteca" && (
+                  <Button size="sm" variant="ghost" title="Eliminar documento" className="min-h-10 min-w-10 text-fg-muted hover:bg-brand-red/10 hover:text-brand-red" onClick={() => setDeleting(d)} aria-label={`Eliminar ${d.nombre_archivo}`}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
               </>
             }
           />
@@ -265,7 +272,6 @@ export default function AdminRepositorioPage() {
                 onChange={(e) => setForm((f) => ({ ...f, seccion: e.target.value }))}
                 options={[
                   { value: "biblioteca", label: "Biblioteca (investigaciones y estudios)" },
-                  { value: "academia", label: "Academia (guías y materiales)" },
                 ]}
               />
             )}

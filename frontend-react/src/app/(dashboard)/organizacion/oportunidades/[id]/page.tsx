@@ -31,10 +31,7 @@ export default function PostulantesPage() {
   const [sending, setSending] = useState(false);
 
   const preguntasFiltrables = (op.data?.preguntas ?? []).filter((q) => q.tipo !== "texto");
-  // Los tutores/encargados postulan como cualquier usuario, pero no cuentan como postulantes:
-  // se muestran en una sección aparte al final.
   const voluntarios = (postulantes.data ?? []).filter((p) => !p.es_encargado);
-  const encargados = (postulantes.data ?? []).filter((p) => p.es_encargado);
   const lista = voluntarios.filter(
     (p) =>
       (estadoFiltro === "todos" || p.estado === estadoFiltro) &&
@@ -175,15 +172,6 @@ export default function PostulantesPage() {
         )}
       </div>
 
-      {encargados.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-sm font-semibold text-fg">Tutores que postularon ({encargados.length})</h2>
-          <p className="mt-1 text-xs text-fg-muted">Son encargados de este voluntariado: su postulación no cuenta en los totales de arriba.</p>
-          <div className="mt-3 space-y-4">
-            {encargados.map((p) => <PostulanteCard key={p.id} p={p} oportunidadTitulo={o.titulo} preguntas={o.preguntas} modo={modo} onChanged={(next) => postulantes.setData((prev) => (prev ?? []).map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />)}
-          </div>
-        </div>
-      )}
 
       <Modal
         open={correoOpen}

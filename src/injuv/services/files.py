@@ -34,6 +34,35 @@ DOC_EXTS = {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", "
 VIDEO_EXTS = {".mp4", ".avi", ".mov", ".wmv", ".flv", ".webm", ".mkv", ".m4v"}
 MB = 1024 * 1024
 
+# Firmas binarias por extensión: el contenido real debe calzar con lo que declara el nombre (B9).
+_empieza = lambda sig: (lambda h: h.startswith(sig))  # noqa: E731
+_contiene_ftyp = lambda h: b"ftyp" in h[4:12]  # noqa: E731
+_FIRMAS: dict[str, list] = {
+    ".png": [_empieza(b"\x89PNG")],
+    ".jpg": [_empieza(b"\xff\xd8\xff")],
+    ".jpeg": [_empieza(b"\xff\xd8\xff")],
+    ".gif": [_empieza(b"GIF8")],
+    ".webp": [lambda h: h.startswith(b"RIFF") and h[8:12] == b"WEBP"],
+    ".pdf": [_empieza(b"%PDF")],
+    ".doc": [_empieza(b"\xd0\xcf\x11\xe0")],
+    ".xls": [_empieza(b"\xd0\xcf\x11\xe0")],
+    ".ppt": [_empieza(b"\xd0\xcf\x11\xe0")],
+    ".docx": [_empieza(b"PK\x03\x04")],
+    ".xlsx": [_empieza(b"PK\x03\x04")],
+    ".pptx": [_empieza(b"PK\x03\x04")],
+    ".odt": [_empieza(b"PK\x03\x04")],
+    ".ods": [_empieza(b"PK\x03\x04")],
+    ".odp": [_empieza(b"PK\x03\x04")],
+    ".mp4": [_contiene_ftyp],
+    ".m4v": [_contiene_ftyp],
+    ".mov": [_contiene_ftyp],
+    ".webm": [_empieza(b"\x1a\x45\xdf\xa3")],
+    ".mkv": [_empieza(b"\x1a\x45\xdf\xa3")],
+    ".avi": [_empieza(b"RIFF")],
+    ".wmv": [_empieza(b"\x30\x26\xb2\x75")],
+    ".flv": [_empieza(b"FLV")],
+}
+
 # Imágenes que cualquiera puede ver: se sirven desde el CDN de Cloudflare sin pasar por la API.
 PUBLIC_FOLDERS = {
     "perfiles_usuarios",
@@ -186,6 +215,14 @@ async def save_upload(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"El archivo supera el máximo de {max_mb} MB")
     if not size:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El archivo está vacío")
+    cabecera = origen.read(16)
+    origen.seek(0)
+    firmas = _FIRMAS.get(ext)
+    if firmas and not any(f(cabecera) for f in firmas):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "El contenido del archivo no coincide con su extensión",
+        )
     name = f"{prefix}_{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(4)}{ext}"
     await run_in_threadpool(_guardar_archivo, folder, name, origen, file.content_type)
     return name, file.content_type, size

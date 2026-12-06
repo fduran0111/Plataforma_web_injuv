@@ -17,6 +17,7 @@ class PerfilUsuarioBody(BaseModel):
     nombre: str = Field(min_length=1, max_length=100)
     apellido: str = Field(min_length=1, max_length=100)
     email: EmailStr
+    password_actual: str | None = None
     telefono: str | None = Field(default=None, max_length=20)
     region: str | None = Field(default=None, max_length=100)
     ciudad: str | None = Field(default=None, max_length=100)
@@ -59,6 +60,13 @@ class OrganizacionBody(BaseModel):
     @classmethod
     def _redes(cls, v: list[str]) -> list[str]:
         return [r.strip() for r in v if r and r.strip()]
+
+    @field_validator("sitio_web")
+    @classmethod
+    def _sitio_web_http(cls, v: str | None) -> str | None:
+        if v and not v.lower().startswith(("http://", "https://")):
+            raise ValueError("El sitio web debe comenzar con http:// o https://")
+        return v
 
 
 class SolicitudOrganizacionBody(BaseModel):

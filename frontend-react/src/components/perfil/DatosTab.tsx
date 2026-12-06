@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { Alert, Avatar, Button, Card, Field, Input, Modal, PasswordInput, Select, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiFetch, fileUrl } from "@/lib/api";
+import { apiFetch, fileUrl, storeToken } from "@/lib/api";
 import { fullName } from "@/lib/format";
 import type { Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -26,6 +26,9 @@ export default function DatosTab({ user }: { user: Usuario }) {
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pwdCorreo, setPwdCorreo] = useState("");
+  const [pwdForm, setPwdForm] = useState({ actual: "", nueva: "", repite: "" });
+  const [pwdBusy, setPwdBusy] = useState(false);
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -35,12 +38,14 @@ export default function DatosTab({ user }: { user: Usuario }) {
     setError(null);
     setSaving(true);
     try {
+      const cambiaCorreo = form.email.trim().toLowerCase() !== user.email.toLowerCase();
       const updated = await apiFetch<Usuario>("/usuarios/me", {
         method: "PUT",
         body: {
           nombre: form.nombre,
           apellido: form.apellido,
           email: form.email,
+          password_actual: cambiaCorreo ? pwdCorreo : undefined,
           telefono: form.telefono || null,
           region: form.region || null,
           ciudad: form.ciudad || null,
@@ -100,6 +105,34 @@ export default function DatosTab({ user }: { user: Usuario }) {
     }
   }
 
+  async function cambiarPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (pwdForm.nueva.length < 8) {
+      setError("La contraseña nueva debe tener al menos 8 caracteres");
+      return;
+    }
+    if (pwdForm.nueva !== pwdForm.repite) {
+      setError("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setPwdBusy(true);
+    try {
+      const res = await apiFetch<{ access_token: string; user: Usuario }>("/auth/password", {
+        method: "PUT",
+        body: { password_actual: pwdForm.actual, password_nueva: pwdForm.nueva },
+      });
+      storeToken(res.access_token, window.localStorage.getItem("injuv_access_token") !== null);
+      setUser(res.user);
+      setPwdForm({ actual: "", nueva: "", repite: "" });
+      toast("Contraseña actualizada. Tus otras sesiones se cerraron.");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPwdBusy(false);
+    }
+  }
+
   async function eliminarCuenta() {
     setDeleting(true);
     try {
@@ -147,6 +180,11 @@ export default function DatosTab({ user }: { user: Usuario }) {
             <Field label="Correo electrónico" required>
               {(id) => <Input id={id} type="email" required value={form.email} onChange={set("email")} />}
             </Field>
+            {form.email.trim().toLowerCase() !== user.email.toLowerCase() && (
+              <Field label="Confirma tu contraseña" required hint="Necesaria para cambiar el correo de tu cuenta.">
+                {(id) => <PasswordInput id={id} required value={pwdCorreo} onChange={(e) => setPwdCorreo(e.target.value)} autoComplete="current-password" />}
+              </Field>
+            )}
             <Field label="Teléfono">
               {(id) => <Input id={id} type="tel" value={form.telefono} onChange={set("telefono")} placeholder="+56 9 ..." />}
             </Field>
@@ -178,6 +216,27 @@ export default function DatosTab({ user }: { user: Usuario }) {
             <div className="sm:col-span-2">
               <Button type="submit" loading={saving}>
                 Guardar cambios
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card className="p-6 sm:p-8">
+          <h2 className="font-semibold text-fg">Cambiar contraseña</h2>
+          <p className="mt-1 text-sm text-fg-muted">Al cambiarla se cerrarán tus otras sesiones activas.</p>
+          <form onSubmit={cambiarPassword} className="mt-5 grid gap-4 sm:grid-cols-3">
+            <Field label="Contraseña actual" required>
+              {(id) => <PasswordInput id={id} required value={pwdForm.actual} onChange={(e) => setPwdForm((f) => ({ ...f, actual: e.target.value }))} autoComplete="current-password" />}
+            </Field>
+            <Field label="Contraseña nueva" required hint="Mínimo 8 caracteres.">
+              {(id) => <PasswordInput id={id} required minLength={8} value={pwdForm.nueva} onChange={(e) => setPwdForm((f) => ({ ...f, nueva: e.target.value }))} autoComplete="new-password" />}
+            </Field>
+            <Field label="Repite la contraseña" required>
+              {(id) => <PasswordInput id={id} required minLength={8} value={pwdForm.repite} onChange={(e) => setPwdForm((f) => ({ ...f, repite: e.target.value }))} autoComplete="new-password" />}
+            </Field>
+            <div className="sm:col-span-3">
+              <Button type="submit" loading={pwdBusy}>
+                Actualizar contraseña
               </Button>
             </div>
           </form>

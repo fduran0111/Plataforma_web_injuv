@@ -15,8 +15,16 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  function destinoSeguro(rol: string | undefined) {
+    const next = new URLSearchParams(window.location.search).get("next");
+    if (!next?.startsWith("/") || next.startsWith("//")) return "/";
+    if (next.startsWith("/admin")) return rol === "admin" ? next : "/";
+    if (next.startsWith("/organizacion")) return rol === "organizacion" || rol === "admin" ? next : "/";
+    return next;
+  }
+
   useEffect(() => {
-    if (!loading && user) router.replace("/");
+    if (!loading && user) router.replace(destinoSeguro(user.rol));
   }, [loading, user, router]);
 
   async function onSubmit(e: React.FormEvent) {
@@ -24,8 +32,8 @@ function LoginForm() {
     setError(null);
     setSubmitting(true);
     try {
-      await login(email.trim(), password, remember);
-      router.replace("/");
+      const u = await login(email.trim(), password, remember);
+      router.replace(destinoSeguro(u.rol));
     } catch (err) {
       setError((err as Error).message);
       setSubmitting(false);

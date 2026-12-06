@@ -68,7 +68,7 @@ function Contenido() {
     <>
       <PageHeader
         title="Voluntariados de la organización"
-        description={esAdminOrg ? "Crea, edita y gestiona las convocatorias de tu organización." : "Voluntariados en los que eres tutor."}
+        description={esAdminOrg ? "Crea, edita y gestiona las convocatorias de tu organización." : "Voluntariados de tu organización."}
         actions={
           esAdminOrg && (
             <Button onClick={() => setForm({ open: true, op: null })}>

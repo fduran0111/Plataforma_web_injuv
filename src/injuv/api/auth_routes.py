@@ -1,10 +1,11 @@
 """Registro, inicio de sesión y perfil de la sesión actual (JWT)."""
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import Request, APIRouter, HTTPException, status
 from sqlalchemy import func, select
 
 from injuv.api.deps import CurrentUser, DbSession, organizacion_de_usuario
@@ -30,8 +31,34 @@ def _token_response(db: DbSession, user: Usuario) -> dict[str, Any]:
     return {"access_token": token, "token_type": "bearer", "user": session_payload(db, user)}
 
 
+# M9: límite de intentos en memoria por IP+correo (proceso único; Render corre un worker)
+_intentos: dict[tuple[str, str], list[float]] = {}
+
+
+def _ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def _limite(request: Request, clave: str, maximo: int, ventana: int) -> list[float]:
+    key = (_ip(request), clave)
+    ahora = time.time()
+    lista = [x for x in _intentos.get(key, []) if ahora - x < ventana]
+    _intentos[key] = lista
+    if len(lista) >= maximo:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Demasiados intentos. Espera unos minutos y vuelve a intentarlo.",
+        )
+    return lista
+
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
+def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, Any]:
+    intentos = _limite(request, "registro", 5, 3600)
+    intentos.append(time.time())
     email = body.email.lower()
     if db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "El email ya está registrado")
@@ -48,6 +75,7 @@ def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
         hora_voluntariado=0,
         certificado_voluntariado=[],
         certificado_personales=[],
+        habilidades=[],
         created_at=datetime.now(),
     )
     db.add(user)
@@ -57,10 +85,13 @@ def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
 
 
 @router.post("/login")
-def login(body: LoginBody, db: DbSession) -> dict[str, Any]:
+def login(body: LoginBody, db: DbSession, request: Request) -> dict[str, Any]:
+    intentos = _limite(request, body.email.lower(), 8, 600)
     user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
     if not user or not verify_password(body.password, user.password_hash):
+        intentos.append(time.time())
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
+    intentos.clear()  # un ingreso correcto limpia los fallos de ese correo
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
         db.commit()
@@ -73,9 +104,11 @@ def me(user: CurrentUser, db: DbSession) -> dict[str, Any]:
 
 
 @router.put("/password")
-def change_password(body: ChangePasswordBody, user: CurrentUser, db: DbSession) -> dict[str, str]:
+def change_password(body: ChangePasswordBody, user: CurrentUser, db: DbSession) -> dict[str, Any]:
     if not verify_password(body.password_actual, user.password_hash):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La contraseña actual no es correcta")
     user.password_hash = hash_password(body.password_nueva)
+    user.password_changed_at = datetime.now()  # invalida sesiones anteriores al cambio
     db.commit()
-    return {"message": "Contraseña actualizada"}
+    db.refresh(user)
+    return _token_response(db, user)  # esta sesión sigue viva con un token nuevo

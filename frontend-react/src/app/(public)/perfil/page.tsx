@@ -110,7 +110,7 @@ function Perfil({ user }: { user: Usuario }) {
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
   const esVoluntario = user.rol === "user";
-  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>(esVoluntario ? "/usuarios/me/postulaciones" : null);
+  const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>(["user", "organizacion"].includes(user.rol) ? "/usuarios/me/postulaciones" : null);
 
   const ubicacion = [user.comuna, user.ciudad, user.region].filter(Boolean).join(", ");
   const edadUsuario = edad(user.fecha_nacimiento);
@@ -203,7 +203,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          {esVoluntario && <Link href="/perfil/voluntariados" className="group block">
+          {(esVoluntario || (postulaciones?.length ?? 0) > 0) && <Link href="/perfil/voluntariados" className="group block">
             <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
                 <HeartHandshake className="h-6 w-6" />

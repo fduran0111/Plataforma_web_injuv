@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Mail, Phone, User } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Mail, User } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -119,7 +119,7 @@ export default function OportunidadDetailPage() {
             <span className="text-fg-muted">Estado</span>
             <Badge tone={ESTADO_POSTULACION_TONE[op!.mi_postulacion.estado] ?? "neutral"}>{op!.mi_postulacion.estado}</Badge>
           </div>
-          <LinkButton href="/perfil?tab=postulaciones" variant="outline" className="w-full">
+          <LinkButton href="/perfil/voluntariados" variant="outline" className="w-full">
             Ver mis postulaciones
           </LinkButton>
         </div>
@@ -259,7 +259,7 @@ export default function OportunidadDetailPage() {
             )}
           </Card>
 
-          {(responsable || op.responsable_email || op.responsable_telefono) && (
+          {(responsable || op.responsable_email) && (
             <Card className="p-6">
               <h2 className="text-h3 text-fg">Contacto</h2>
               <div className="mt-4 space-y-3 text-sm text-fg-secondary">
@@ -271,11 +271,6 @@ export default function OportunidadDetailPage() {
                 {(op.responsable_email_institucional || op.responsable_email) && (
                   <a href={`mailto:${op.responsable_email_institucional || op.responsable_email}`} className="flex items-center gap-2.5 break-all transition-colors hover:text-brand">
                     <Mail className="h-4 w-4 shrink-0 text-fg-muted" /> {op.responsable_email_institucional || op.responsable_email}
-                  </a>
-                )}
-                {op.responsable_telefono && (
-                  <a href={`tel:${op.responsable_telefono}`} className="flex items-center gap-2.5 transition-colors hover:text-brand">
-                    <Phone className="h-4 w-4 text-fg-muted" /> {op.responsable_telefono}
                   </a>
                 )}
               </div>

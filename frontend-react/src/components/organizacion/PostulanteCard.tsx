@@ -110,7 +110,7 @@ export default function PostulanteCard({
             motivo_no_seleccion_otro: estadoModal === "No seleccionado" && motivo === "Otro" ? motivoOtro : null,
           },
         }),
-      "Estado actualizado — se notificó por correo",
+      "Estado actualizado",
     ).then((ok) => ok && setEstadoModal(null));
 
   const cerrarCertificado = () => {
@@ -350,14 +350,11 @@ export default function PostulanteCard({
           options={ASISTENCIAS.map((a) => ({ value: a, label: `Capacitación: ${a}` }))}
           className="h-9 text-xs"
         />
-        <Select
-          aria-label="Asistencia actividad"
-          value={p.asistencia_actividad}
-          disabled={busy || sinParticipacion}
-          onChange={(e) => setAsistencia("asistencia_actividad", e.target.value as Asistencia)}
-          options={ASISTENCIAS.map((a) => ({ value: a, label: `Actividad: ${a}` }))}
-          className="h-9 text-xs"
-        />
+        <p className="flex h-9 items-center rounded-xl border border-border bg-papel-strong/60 px-3 text-xs text-fg-secondary">
+          {p.dias_con_lista
+            ? `Días asistidos: ${p.dias_asistidos ?? 0} de ${p.dias_con_lista}`
+            : "Sin listas de asistencia"}
+        </p>
         <div className="flex gap-2">
           <input
             type="number"
@@ -387,7 +384,6 @@ export default function PostulanteCard({
         </div>
       ) : (
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-        {gestiona && (
         <>
         <input ref={certRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => elegirCertificado(e.target.files?.[0])} />
         {p.tiene_certificado ? (
@@ -398,6 +394,7 @@ export default function PostulanteCard({
             <Button size="sm" variant="outline" loading={busy} onClick={enviarCertificado}>
               <Send className="h-4 w-4" /> Enviar por correo
             </Button>
+            {gestiona && (
             <Button
               size="sm"
               variant="ghost"
@@ -406,6 +403,7 @@ export default function PostulanteCard({
             >
               Quitar
             </Button>
+            )}
           </>
         ) : (
           <>
@@ -432,12 +430,6 @@ export default function PostulanteCard({
           </>
         )}
         </>
-        )}
-        {!gestiona && p.tiene_certificado && (
-          <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
-            <Download className="h-4 w-4" /> Ver certificado
-          </Button>
-        )}
         <Button size="sm" variant="ghost" disabled={!!bloqueoCierre} title={bloqueoCierre ?? undefined} onClick={() => setResenaOpen(true)}>
           <Star className="h-4 w-4" /> {p.resena_org || p.calificacion_org != null ? "Editar evaluación" : "Evaluar voluntario"}
         </Button>

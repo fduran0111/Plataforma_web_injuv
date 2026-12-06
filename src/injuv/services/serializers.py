@@ -132,7 +132,6 @@ def oportunidad(op: Oportunidad, org: Organizacion | None = None, num_postulacio
         "responsable_apellido": op.responsable_apellido or "",
         "responsable_email": op.responsable_email or "",
         "responsable_email_institucional": op.responsable_email_institucional or "",
-        "responsable_telefono": op.responsable_telefono or "",
         "region": op.region_opor or (org.region if org else "") or "",
         "ciudad": op.ciudad_opor or (org.ciudad if org else "") or "",
         "comuna": op.comuna_opor or (org.comuna if org else "") or "",

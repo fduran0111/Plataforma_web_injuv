@@ -94,11 +94,7 @@ def db_health() -> dict[str, object]:
         engine = get_engine()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        url = engine.url
-        return {
-            "postgresql": "ok",
-            "connection": {"host": url.host, "port": url.port, "database": url.database},
-        }
+        return {"postgresql": "ok"}
     except Exception as exc:
         logger.exception("Fallo al conectar con PostgreSQL")
         return {"postgresql": "error", "detail": type(exc).__name__}

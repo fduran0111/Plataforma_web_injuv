@@ -6,7 +6,7 @@ import io
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import extract, func, or_, select
@@ -24,7 +24,7 @@ from injuv.db.models import (
     SolicitudOrganizacion,
     Usuario,
 )
-from injuv.services import notificaciones, serializers
+from injuv.services import mailer, notificaciones, serializers
 from injuv.services.cuentas import eliminar_organizacion, eliminar_usuario
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -160,10 +160,14 @@ def exportar_usuarios(db: DbSession, _: AdminUser) -> StreamingResponse:
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["ID", "Nombre", "Apellido", "Email", "RUT", "Rol", "Teléfono", "Región", "Comuna", "Horas", "Registro"])
+    def celda(v) -> str:
+        s = str(v)
+        return "'" + s if s[:1] in ("=", "+", "-", "@") else s
+
     for u in db.scalars(select(Usuario).order_by(Usuario.id)):
         writer.writerow([
-            u.id, u.nombre or "", u.apellido or "", u.email or "", u.rut or "", u.rol or "user",
-            u.telefono or "", u.region or "", u.comuna or "", u.hora_voluntariado or 0,
+            u.id, celda(u.nombre), celda(u.apellido), celda(u.email), celda(u.rut), u.rol or "user",
+            celda(u.telefono), celda(u.region), celda(u.comuna), u.hora_voluntariado or 0,
             u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
         ])
     content = "\ufeff" + buffer.getvalue()
@@ -274,7 +278,9 @@ def solicitudes(db: DbSession, _: AdminUser, estado: str | None = None) -> list[
 
 
 @router.patch("/solicitudes/{solicitud_id}")
-def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser) -> dict[str, Any]:
+def revisar_solicitud(
+    solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser, background: BackgroundTasks
+) -> dict[str, Any]:
     s = db.get(SolicitudOrganizacion, solicitud_id)
     if not s:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Solicitud no encontrada")
@@ -312,6 +318,31 @@ def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admi
     s.comentario_revision = body.comentario
     s.revisado_por_admin_id = admin.id
     s.reviewed_at = datetime.now()
+    aprobada = body.estado == "aprobada"
+    notificaciones.notificar(
+        db,
+        solicitante.id,
+        "solicitud_organizacion",
+        "Tu organización fue aprobada" if aprobada else "Tu solicitud de organización fue rechazada",
+        (
+            f"«{s.nombre}» ya puede publicar voluntariados en la plataforma."
+            if aprobada
+            else f"«{s.nombre}» no fue aprobada. {body.comentario or ''}".strip()
+        ),
+        "/organizacion" if aprobada else "/perfil",
+    )
+    background.add_task(
+        mailer.send_email,
+        solicitante.email,
+        f"Solicitud de organización {'aprobada' if aprobada else 'rechazada'} - INJUV",
+        "Resultado de tu solicitud",
+        (
+            f"<p>La organización <strong>{s.nombre}</strong> fue aprobada y ya puede publicar voluntariados.</p>"
+            if aprobada
+            else f"<p>Tu solicitud para <strong>{s.nombre}</strong> no fue aprobada.</p>"
+            + (f"<p>Comentario del equipo: {body.comentario}</p>" if body.comentario else "")
+        ),
+    )
     db.commit()
     return serializers.solicitud(s, solicitante, admin)
 
@@ -336,6 +367,7 @@ def resenas(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
             "organizacion_id": org_id,
             "organizacion_nombre": org or "",
             "usuario_nombre": serializers.nombre_completo(u),
+            "usuario_email": (u.email if u else "") or "",
         }
         for p, titulo, org_id, org, u in rows
     ]

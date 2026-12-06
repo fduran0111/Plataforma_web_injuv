@@ -4,16 +4,16 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
 from sqlalchemy import and_, func, or_, select
 
 from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OwnOrganization
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResena, SolicitudOrganizacion, Usuario
 from injuv.schemas.perfiles import MiembroBody, MiembroRolBody, OrganizacionBody, SolicitudOrganizacionBody
-from injuv.services import files, serializers
+from injuv.services import files, mailer, notificaciones, serializers
 from injuv.services.certificado import generar_certificado
-from injuv.services.catalogo import limpiar_rut
+from injuv.services.catalogo import limpiar_rut, voluntariado_terminado
 
 router = APIRouter(prefix="/organizaciones", tags=["Organizaciones"])
 
@@ -408,7 +408,9 @@ def listar_miembros(db: DbSession, org: OwnOrganization, user: CurrentUser) -> d
 
 
 @router.post("/mia/miembros", status_code=status.HTTP_201_CREATED)
-def agregar_miembro(body: MiembroBody, db: DbSession, org: OwnOrganization) -> dict[str, Any]:
+def agregar_miembro(
+    body: MiembroBody, db: DbSession, org: OwnOrganization, background: BackgroundTasks
+) -> dict[str, Any]:
     u = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
     if not u:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay una cuenta registrada con ese correo")
@@ -418,10 +420,48 @@ def agregar_miembro(body: MiembroBody, db: DbSession, org: OwnOrganization) -> d
         raise HTTPException(status.HTTP_409_CONFLICT, "Esa cuenta ya es miembro de la organización")
     if u.organizacion_afiliada or db.scalar(select(Organizacion.id).where(Organizacion.id_usuario_org == u.id)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Esa cuenta ya pertenece a otra organización")
+    vigentes = [
+        o.titulo
+        for o in db.scalars(
+            select(Oportunidad)
+            .join(Postulacion, Postulacion.oportunidad_id == Oportunidad.id)
+            .where(
+                Postulacion.usuario_id == u.id,
+                Postulacion.estado.in_(
+                    ("Pendiente de revisión", "Pre-seleccionado", "Etapa de entrevista", "En lista de espera", "Seleccionado")
+                ),
+            )
+        )
+        if not voluntariado_terminado(o)
+    ]
+    if vigentes:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Esa cuenta tiene postulaciones vigentes en «{'», «'.join(vigentes)}». "
+            "Cuando terminen esos voluntariados podrás sumarla.",
+        )
     u.organizacion_afiliada = org.id
     u.organizacion_rol = "miembro"
     if u.rol != "admin":
         u.rol = "organizacion"
+    notificaciones.notificar(
+        db,
+        u.id,
+        "miembro_agregado",
+        "Te agregaron a una organización",
+        f"«{org.nombre}» te sumó como miembro. Tu historial de voluntariado y certificados "
+        "anteriores siguen disponibles en tu perfil, en modo lectura.",
+        "/organizacion",
+    )
+    background.add_task(
+        mailer.send_email,
+        u.email,
+        f"Te agregaron a «{org.nombre}» en INJUV",
+        "Nueva organización",
+        f"<p>La organización <strong>{org.nombre}</strong> te agregó como miembro en la plataforma INJUV.</p>"
+        "<p>Tu historial de voluntariado y certificados anteriores siguen disponibles en tu perfil.</p>",
+        de=mailer.remitente(org),
+    )
     db.commit()
     return _miembro(u)
 

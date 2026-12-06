@@ -28,6 +28,8 @@ def _user_from_header(db: Session, authorization: str | None) -> Usuario | None:
     user = db.get(Usuario, user_id)
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario no encontrado")
+    if user.password_changed_at and (payload.get("iat") or 0) < int(user.password_changed_at.timestamp()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Tu contraseña cambió: vuelve a iniciar sesión")
     return user
 
 

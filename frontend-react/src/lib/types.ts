@@ -98,6 +98,9 @@ export type PostulacionBase = {
   motivo_no_seleccion_otro: string;
   asistencia_capacitacion: Asistencia;
   asistencia_actividad: Asistencia;
+  /** Solo lectura: días con asistencia registrada dentro del período (lo toma la app). */
+  dias_asistidos?: number;
+  dias_con_lista?: number;
   horas_voluntariado: number;
   tiene_certificado: boolean;
   /** Respuestas a las preguntas de la convocatoria: { idPregunta: respuesta }. */
@@ -299,6 +302,7 @@ export type ResenaAdmin = PostulacionBase & {
   organizacion_id: number | null;
   organizacion_nombre: string;
   usuario_nombre: string;
+  usuario_email: string;
   reportes: { id: number; motivo: string; detalle: string | null; reportado_por_nombre: string; created_at: string }[];
 };
 
