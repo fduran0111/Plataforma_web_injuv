@@ -70,7 +70,6 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
         "documentos_biblioteca": count(BibliotecaDocumento),
         "documentos_academia": count(AcademiaDocumento),
         "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
-        "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "solicitudes_pendientes": count(SolicitudOrganizacion, SolicitudOrganizacion.estado == "pendiente"),
     }
 
@@ -158,15 +157,20 @@ def usuarios(
 
 @router.get("/usuarios/exportar")
 def exportar_usuarios(db: DbSession, _: AdminUser) -> StreamingResponse:
+    def celda(v: object) -> object:
+        # B4: las celdas que empiezan con =, +, - o @ se escapan para que Excel no
+        # las interprete como fórmulas (inyección de fórmulas al exportar).
+        return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["ID", "Nombre", "Apellido", "Email", "RUT", "Rol", "Teléfono", "Región", "Comuna", "Horas", "Registro"])
     for u in db.scalars(select(Usuario).order_by(Usuario.id)):
-        writer.writerow([
+        writer.writerow([celda(v) for v in [
             u.id, u.nombre or "", u.apellido or "", u.email or "", u.rut or "", u.rol or "user",
             u.telefono or "", u.region or "", u.comuna or "", u.hora_voluntariado or 0,
             u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
-        ])
+        ]])
     content = "\ufeff" + buffer.getvalue()
     return StreamingResponse(
         iter([content]),
