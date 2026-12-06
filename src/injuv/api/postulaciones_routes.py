@@ -332,7 +332,8 @@ def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbS
     if pdf is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No hay certificado subido para esta postulación")
     u = db.get(Usuario, p.usuario_id)
-    destino = body.email or (u.email if u else None)
+    # Solo al correo registrado del voluntario: un destinatario distinto en el body se ignora.
+    destino = u.email if u else None
     if not mailer.is_configured():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "El correo saliente no está configurado en el servidor")
     ok = mailer.send_email(

@@ -40,6 +40,7 @@ class Usuario(Base):
     habilidades: Mapped[Any] = mapped_column(JSONB)
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
     foto_perfil: Mapped[str | None] = mapped_column(String(255))
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Organizacion(Base):
@@ -311,3 +312,18 @@ class ForoMensaje(Base):
     texto: Mapped[str] = mapped_column(Text)
     fijado: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class TokenRestablecimiento(Base):
+    """Enlace de restablecimiento de contraseña de un solo uso
+    (migrations/019_recuperar_password_sesiones.sql). Solo se guarda el hash sha256 del token."""
+
+    __tablename__ = "tokens_restablecimiento"
+
+    # Sin ForeignKey a usuarios: en Neon usuarios.id no tiene PK/UNIQUE (ver migration 019).
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(Integer)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    expira_en: Mapped[datetime] = mapped_column(DateTime)
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.now)

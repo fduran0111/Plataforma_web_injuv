@@ -13,6 +13,7 @@ from injuv.db.models import (
     Organizacion,
     Postulacion,
     SolicitudOrganizacion,
+    TokenRestablecimiento,
     Usuario,
 )
 from injuv.services import files
@@ -55,6 +56,8 @@ def eliminar_usuario(db: Session, user: Usuario) -> None:
     for s in db.scalars(select(SolicitudOrganizacion).where(SolicitudOrganizacion.id_usuario_org == user.id)):
         db.delete(s)
     db.execute(delete(Notificacion).where(Notificacion.usuario_id == user.id))
+    # Sin FK en tokens_restablecimiento (Neon): se limpian a mano como el resto.
+    db.execute(delete(TokenRestablecimiento).where(TokenRestablecimiento.usuario_id == user.id))
     for s in db.scalars(select(SolicitudOrganizacion).where(SolicitudOrganizacion.revisado_por_admin_id == user.id)):
         s.revisado_por_admin_id = None
     for n in db.scalars(select(Noticia).where(Noticia.autor_id == user.id)):

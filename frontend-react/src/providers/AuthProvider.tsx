@@ -94,3 +94,17 @@ export function homeForRole(user: Usuario | null): string {
   if (user.rol === "organizacion") return "/organizacion";
   return "/perfil";
 }
+
+/** ¿El rol del usuario puede entrar a esa ruta? Replica los guards de RequireAuth. */
+export function puedeIrA(user: Usuario, path: string): boolean {
+  if (path.startsWith("/admin")) return user.rol === "admin";
+  if (path.startsWith("/organizacion")) return !!user.organizacion;
+  if (path.startsWith("/perfil")) return user.rol !== "admin";
+  return true;
+}
+
+/** Destino seguro tras login: `next` solo si es ruta interna accesible para el rol. */
+export function destinoTrasLogin(user: Usuario, next: string | null): string {
+  if (next && next.startsWith("/") && !next.startsWith("//") && puedeIrA(user, next)) return next;
+  return homeForRole(user);
+}

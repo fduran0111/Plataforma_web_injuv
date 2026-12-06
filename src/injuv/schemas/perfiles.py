@@ -17,6 +17,8 @@ class PerfilUsuarioBody(BaseModel):
     nombre: str = Field(min_length=1, max_length=100)
     apellido: str = Field(min_length=1, max_length=100)
     email: EmailStr
+    # Solo se exige cuando el correo cambia (PUT /usuarios/me lo valida).
+    password_actual: str | None = Field(default=None, max_length=128)
     telefono: str | None = Field(default=None, max_length=20)
     region: str | None = Field(default=None, max_length=100)
     ciudad: str | None = Field(default=None, max_length=100)
