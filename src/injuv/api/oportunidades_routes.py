@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from datetime import date, datetime
 from typing import Any
 
@@ -22,23 +21,17 @@ router = APIRouter(prefix="/oportunidades", tags=["Oportunidades"])
 
 _FIELD_MAP = {"region": "region_opor", "ciudad": "ciudad_opor", "comuna": "comuna_opor"}
 
-_ultimo_barrido_certificados = 0.0
-_INTERVALO_BARRIDO_CERTIFICADOS = 600  # segundos
+INTERVALO_MANTENIMIENTO = 600  # segundos: cada 10 minutos
 
 
-def _emitir_certificados_bg() -> None:
-    """Emite certificados pendientes en segundo plano, como máximo una vez cada
-    `_INTERVALO_BARRIDO_CERTIFICADOS`, para que una lectura pública no dispare PDFs."""
-    global _ultimo_barrido_certificados
-    now = time.time()
-    if now - _ultimo_barrido_certificados < _INTERVALO_BARRIDO_CERTIFICADOS:
-        return
-    _ultimo_barrido_certificados = now
+def barrido_mantenimiento() -> None:
+    """M4: mantenimiento periódico (cierra convocatorias vencidas y emite certificados
+    pendientes). Lo corre una tarea al arrancar la app cada `INTERVALO_MANTENIMIENTO`;
+    ningún GET escribe en la BD."""
     db = new_session()
     try:
+        cerrar_convocatorias_vencidas(db)
         emitir_certificados_de_terminados(db)
-    except Exception:
-        logger.exception("Error en el barrido de certificados pendientes")
     finally:
         db.close()
 
@@ -253,7 +246,6 @@ def _apply_body(op: Oportunidad, body: OportunidadBody) -> None:
 @router.get("")
 def listar(
     db: DbSession,
-    background: BackgroundTasks,
     estado: str | None = Query(None, description="activa | abierta | cerrada | todas"),
     region: str | None = None,
     area: str | None = None,
@@ -261,8 +253,6 @@ def listar(
     organizacion_id: int | None = None,
     limit: int = Query(200, ge=1, le=500),
 ) -> list[dict[str, Any]]:
-    cerrar_convocatorias_vencidas(db)
-    background.add_task(_emitir_certificados_bg)
     counts = _count_subquery()
     stmt = (
         select(Oportunidad, Organizacion, func.coalesce(counts.c.n, 0))
@@ -296,7 +286,7 @@ def listar(
 def listar_de_mi_organizacion(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
     """Todos los voluntariados de la organización; `puede_gestionar` indica si la cuenta puede operar
     (administradora de la organización o tutora de ese voluntariado)."""
-    lista = listar(db, BackgroundTasks(), estado="todas", organizacion_id=org.id, limit=500)
+    lista = listar(db, estado="todas", organizacion_id=org.id, limit=500)
     admin_org = es_admin_organizacion(user, org)
     for item in lista:
         item["puede_gestionar"] = admin_org or user.id in (item.get("encargados_ids") or [])
@@ -321,9 +311,7 @@ def listar_mis_tutorias(db: DbSession, user: CurrentUser) -> list[dict[str, Any]
 
 
 @router.get("/{oportunidad_id}")
-def obtener(oportunidad_id: int, db: DbSession, user: OptionalUser, background: BackgroundTasks) -> dict[str, Any]:
-    cerrar_convocatorias_vencidas(db)
-    background.add_task(_emitir_certificados_bg)
+def obtener(oportunidad_id: int, db: DbSession, user: OptionalUser) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
     data = _serialize(db, op)
     data["mi_postulacion"] = None
@@ -540,6 +528,13 @@ def guardar_asistencias_dia(oportunidad_id: int, body: AsistenciaDiaBody, db: Db
     """Guarda la lista de un día: upsert por postulante y el flag de actividad sigue la última lista."""
     op = get_oportunidad_or_404(db, oportunidad_id)
     ensure_can_manage(db, op, user)
+    # M17: solo días del período del voluntariado y nunca un día futuro.
+    if body.fecha > date.today():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No puedes pasar lista de un día futuro")
+    if (op.fecha_inicio_voluntariado and body.fecha < op.fecha_inicio_voluntariado) or (
+        op.fecha_fin_voluntariado and body.fecha > op.fecha_fin_voluntariado
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La fecha está fuera del período del voluntariado")
     validos = {
         p.id: p
         for p in db.scalars(
@@ -566,6 +561,27 @@ def guardar_asistencias_dia(oportunidad_id: int, body: AsistenciaDiaBody, db: Db
         guardados += 1
     db.commit()
     return {"fecha": body.fecha.isoformat(), "registrados": guardados}
+
+
+@router.get("/{oportunidad_id}/asistencias/resumen")
+def resumen_asistencias(oportunidad_id: int, db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
+    """P3: totales por voluntario — días en que apareció en una lista y días presente."""
+    op = get_oportunidad_or_404(db, oportunidad_id)
+    ensure_can_view(db, op, user)
+    rows = db.execute(
+        select(
+            Asistencia.postulacion_id,
+            func.count().label("dias_lista"),
+            func.count().filter(Asistencia.presente).label("dias_presente"),
+        )
+        .join(Postulacion, Postulacion.id == Asistencia.postulacion_id)
+        .where(Postulacion.oportunidad_id == op.id)
+        .group_by(Asistencia.postulacion_id)
+    ).all()
+    return [
+        {"postulacion_id": pid, "dias_lista": dias, "dias_presente": presentes}
+        for pid, dias, presentes in rows
+    ]
 
 
 def _validar_respuestas(op: Oportunidad, respuestas: dict[str, str]) -> dict[str, str]:
