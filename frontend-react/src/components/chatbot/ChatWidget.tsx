@@ -37,12 +37,12 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["postular", "postulación", "postulé", "respuesta", "cuánto esperar", "tiempo de espera", "cuándo responden", "días hábiles"],
     response:
-      "Cada organización revisa las postulaciones a su ritmo; en general responden entre 5 y 15 días hábiles. Te llegará un correo cuando cambie el estado y también puedes seguirlo en tu perfil, en Mis postulaciones.",
+      "Cada organización revisa las postulaciones a su ritmo; en general responden entre 5 y 15 días hábiles. Te llegará un correo cuando cambie el estado y también puedes seguirlo en tu perfil, en Mis voluntariados. El foro de anuncios del voluntariado está disponible en la app.",
   },
   {
     keywords: ["formación", "aprender", "cursos", "talleres", "academia", "capacitación", "preparación"],
     response:
-      'Desde "Mis postulaciones", abre la Academia del voluntariado en el que te seleccionaron. Allí puedes descargar las cápsulas, manuales y videos que publique la organización. Para material general, visita la Biblioteca pública.',
+      'Desde "Mis voluntariados", abre la Academia del voluntariado en el que te seleccionaron. Allí puedes descargar las cápsulas, manuales y videos que publique la organización. Para material general, visita la Biblioteca pública.',
   },
   {
     keywords: ["beneficios", "de qué me sirve", "para qué sirve", "ventajas", "qué gano", "qué obtengo"],
@@ -52,7 +52,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["certificado", "certificación", "documento", "comprobante", "horas", "validación"],
     response:
-      "Sí. Cuando la organización confirma tu participación puede emitir un certificado digital, que podrás descargar desde Mis postulaciones en tu perfil. Tus horas de voluntariado quedan registradas en tu cuenta.",
+      "Sí. El certificado digital se emite cuando cumples las horas del voluntariado y podrás descargarlo desde Mis voluntariados en tu perfil. Tus horas de voluntariado quedan registradas en tu cuenta.",
   },
   {
     keywords: ["organización", "ong", "fundación", "registrar organización", "ser anfitrión", "publicar"],
@@ -67,7 +67,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["retirar", "cancelar postulación", "anular", "ya no puedo", "desistir", "retiro"],
     response:
-      "Puedes retirar una postulación desde tu perfil, en Mis postulaciones, mientras esté pendiente (antes de ser seleccionada). Si ya fuiste seleccionado y no podrás asistir, avisa a la organización lo antes posible usando sus datos de contacto.",
+      "Puedes retirar una postulación desde tu perfil, en Mis voluntariados, mientras esté pendiente (antes de ser seleccionada); ten en cuenta que retirarte es definitivo. Si ya fuiste seleccionado y no podrás asistir, avisa a la organización lo antes posible usando sus datos de contacto.",
   },
   {
     keywords: ["no me seleccionaron", "rechazado", "rechazada", "no quedé", "no fui seleccionado", "no seleccionado"],

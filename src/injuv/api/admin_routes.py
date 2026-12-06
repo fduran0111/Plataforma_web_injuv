@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import extract, func, or_, select
@@ -24,7 +25,7 @@ from injuv.db.models import (
     SolicitudOrganizacion,
     Usuario,
 )
-from injuv.services import notificaciones, serializers
+from injuv.services import mailer, notificaciones, serializers
 from injuv.services.cuentas import eliminar_organizacion, eliminar_usuario
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -274,7 +275,9 @@ def solicitudes(db: DbSession, _: AdminUser, estado: str | None = None) -> list[
 
 
 @router.patch("/solicitudes/{solicitud_id}")
-def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser) -> dict[str, Any]:
+def revisar_solicitud(
+    solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser, background: BackgroundTasks
+) -> dict[str, Any]:
     s = db.get(SolicitudOrganizacion, solicitud_id)
     if not s:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Solicitud no encontrada")
@@ -312,7 +315,25 @@ def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admi
     s.comentario_revision = body.comentario
     s.revisado_por_admin_id = admin.id
     s.reviewed_at = datetime.now()
+    # M14: el solicitante se entera por notificación in-app y por correo (con el comentario).
+    aprobada = body.estado == "aprobada"
+    comentario = (body.comentario or "").strip()
+    titulo = "Solicitud de organización aprobada" if aprobada else "Solicitud de organización rechazada"
+    texto = f"Tu solicitud para «{s.nombre}» fue {body.estado}." + (f" Comentario del equipo: {comentario}" if comentario else "")
+    notificaciones.notificar(db, solicitante.id, "solicitud_organizacion", titulo, texto, "/perfil")
     db.commit()
+    background.add_task(
+        mailer.send_email,
+        solicitante.email,
+        titulo,
+        titulo,
+        f"<p>Hola <strong>{html.escape(solicitante.nombre or '')}</strong>,</p>"
+        f"<p>Tu solicitud para registrar <strong>«{html.escape(s.nombre)}»</strong> en la plataforma fue "
+        f"<strong>{body.estado}</strong>.</p>"
+        + (f"<p><strong>Comentario del equipo:</strong> {html.escape(comentario)}</p>" if comentario else "")
+        + ("<p>Ya puedes ingresar y publicar tus voluntariados.</p>" if aprobada else ""),
+        "#1a7f4b" if aprobada else "#c0392b",
+    )
     return serializers.solicitud(s, solicitante, admin)
 
 
