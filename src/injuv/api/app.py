@@ -115,18 +115,15 @@ def health() -> dict[str, str]:
 
 
 @app.get("/db/health", tags=["Base de datos"])
-def db_health() -> dict[str, object]:
+def db_health() -> dict[str, bool]:
+    """B3: responde solo ok/error sin exponer host ni nombre de la base."""
     if not is_database_configured():
-        return {"postgresql": "no_configurada"}
+        return {"ok": False}
     try:
         engine = get_engine()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        url = engine.url
-        return {
-            "postgresql": "ok",
-            "connection": {"host": url.host, "port": url.port, "database": url.database},
-        }
-    except Exception as exc:
+        return {"ok": True}
+    except Exception:
         logger.exception("Fallo al conectar con PostgreSQL")
-        return {"postgresql": "error", "detail": type(exc).__name__}
+        return {"ok": False}

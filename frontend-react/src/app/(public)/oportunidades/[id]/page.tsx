@@ -109,11 +109,13 @@ export default function OportunidadDetailPage() {
   }
 
   function renderAction() {
-    if (op!.mi_postulacion)
+    if (op!.mi_postulacion) {
+      const mp = op!.mi_postulacion;
+      const retirada = mp.estado === "Declinada por usuario" || (mp.estado === "Seleccionado" && mp.estado_confirmacion === "No confirmado");
       return (
         <div className="space-y-3">
-          <Alert tone="green" className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" /> Ya postulaste a este voluntariado
+          <Alert tone={retirada ? "amber" : "green"} className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4" /> {retirada ? "Te retiraste de este voluntariado. Retirarse es definitivo." : "Ya postulaste a este voluntariado"}
           </Alert>
           <div className="flex items-center justify-between text-sm">
             <span className="text-fg-muted">Estado</span>
@@ -124,6 +126,7 @@ export default function OportunidadDetailPage() {
           </LinkButton>
         </div>
       );
+    }
     if (!abierta) return <Alert tone="amber">Este voluntariado ya no recibe postulaciones.</Alert>;
     if (!user)
       return (
