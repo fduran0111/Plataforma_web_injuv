@@ -25,12 +25,16 @@ TipoCertificado = Literal["antecedentes", "inhabilidades"]
 
 @router.put("/me")
 def actualizar_perfil(body: PerfilUsuarioBody, user: CurrentUser, db: DbSession) -> dict[str, Any]:
-    email = body.email.lower()
+    email = body.email.strip().lower()
+    if email != (user.email or "").strip().lower() and (
+        not body.password_actual or not verify_password(body.password_actual, user.password_hash)
+    ):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Debes ingresar tu contraseña actual para cambiar el correo")
     otro = db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email, Usuario.id != user.id))
     if otro:
         raise HTTPException(status.HTTP_409_CONFLICT, "Ese email ya está en uso por otra cuenta")
     # exclude_unset: clientes que no envíen un campo no lo sobrescriben con null.
-    for field, value in body.model_dump(exclude_unset=True).items():
+    for field, value in body.model_dump(exclude_unset=True, exclude={"password_actual"}).items():
         setattr(user, field, email if field == "email" else value)
     db.commit()
     return session_payload(db, user)

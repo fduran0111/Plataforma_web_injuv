@@ -1,12 +1,11 @@
 "use client";
 
 import { Camera, Trash2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { Alert, Avatar, Button, Card, Field, Input, Modal, PasswordInput, Select, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiFetch, fileUrl } from "@/lib/api";
+import { apiFetch, AUTH_TOKEN_STORAGE_KEY, fileUrl, storeToken } from "@/lib/api";
 import { fullName } from "@/lib/format";
 import type { Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -17,7 +16,6 @@ const SEXOS = ["Femenino", "Masculino", "Otro", "Prefiero no decir"];
 export default function DatosTab({ user }: { user: Usuario }) {
   const { setUser, logout } = useAuth();
   const toast = useToast();
-  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({ ...user });
   const [saving, setSaving] = useState(false);
@@ -26,9 +24,11 @@ export default function DatosTab({ user }: { user: Usuario }) {
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailPassword, setEmailPassword] = useState("");
   const [pass, setPass] = useState({ actual: "", nueva: "", repetir: "" });
   const [passSaving, setPassSaving] = useState(false);
   const [passError, setPassError] = useState<string | null>(null);
+  const cambiaEmail = form.email.trim().toLowerCase() !== user.email.toLowerCase();
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
@@ -51,9 +51,11 @@ export default function DatosTab({ user }: { user: Usuario }) {
           sexo: form.sexo || null,
           fecha_nacimiento: form.fecha_nacimiento || null,
           acerca_de: form.acerca_de || null,
+          password_actual: cambiaEmail ? emailPassword : null,
         },
       });
       setUser(updated);
+      setEmailPassword("");
       toast("Datos guardados");
     } catch (err) {
       setError((err as Error).message);
@@ -71,10 +73,12 @@ export default function DatosTab({ user }: { user: Usuario }) {
     }
     setPassSaving(true);
     try {
-      await apiFetch("/auth/password", {
+      // El backend revoca las sesiones anteriores y devuelve un token nuevo para esta.
+      const res = await apiFetch<{ message: string; access_token?: string }>("/auth/password", {
         method: "PUT",
         body: { password_actual: pass.actual, password_nueva: pass.nueva },
       });
+      if (res.access_token) storeToken(res.access_token, !!window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY));
       toast("Contraseña actualizada");
       setPass({ actual: "", nueva: "", repetir: "" });
     } catch (err) {
@@ -130,7 +134,7 @@ export default function DatosTab({ user }: { user: Usuario }) {
     try {
       await apiFetch("/usuarios/me", { method: "DELETE", body: { password } });
       logout();
-      router.replace("/");
+      window.location.assign("/");
     } catch (err) {
       toast((err as Error).message, "error");
       setDeleting(false);
@@ -172,6 +176,19 @@ export default function DatosTab({ user }: { user: Usuario }) {
             <Field label="Correo electrónico" required>
               {(id) => <Input id={id} type="email" required value={form.email} onChange={set("email")} />}
             </Field>
+            {cambiaEmail && (
+              <Field label="Contraseña actual" required hint="La pedimos para confirmar el cambio de correo">
+                {(id) => (
+                  <PasswordInput
+                    id={id}
+                    required
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                )}
+              </Field>
+            )}
             <Field label="Teléfono">
               {(id) => <Input id={id} type="tel" value={form.telefono} onChange={set("telefono")} placeholder="+56 9 ..." />}
             </Field>
@@ -210,6 +227,7 @@ export default function DatosTab({ user }: { user: Usuario }) {
 
         <Card className="p-6 sm:p-8">
           <h2 className="font-semibold text-fg">Cambiar contraseña</h2>
+          <p className="mt-1 text-sm text-fg-muted">Al cambiarla se cerrarán tus otras sesiones activas.</p>
           <form onSubmit={cambiarPassword} className="mt-5 grid gap-4 sm:grid-cols-3">
             {passError && <Alert className="sm:col-span-3">{passError}</Alert>}
             <Field label="Contraseña actual" required>

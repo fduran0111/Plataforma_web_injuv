@@ -4,7 +4,7 @@ import { ArrowLeft, ChevronRight, LogOut, Menu, X } from "lucide-react";
 import * as m from "motion/react-m";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "@/components/ui";
 import { fileUrl } from "@/lib/api";
@@ -30,7 +30,6 @@ export default function DashboardShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const [fecha, setFecha] = useState("");
@@ -127,7 +126,8 @@ export default function DashboardShell({
             title="Cerrar sesión"
             onClick={() => {
               logout();
-              router.push("/");
+              // Navegación completa: evita la carrera con RequireAuth montado en la página actual.
+              window.location.assign("/");
             }}
             className="rounded-lg p-2 text-papel/60 transition-colors hover:bg-brand-red/15 hover:text-[#ff8a8e]"
           >

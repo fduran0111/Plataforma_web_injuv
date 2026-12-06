@@ -28,6 +28,15 @@ def _user_from_header(db: Session, authorization: str | None) -> Usuario | None:
     user = db.get(Usuario, user_id)
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario no encontrado")
+    # M10: un token emitido antes del último cambio de contraseña ya no sirve.
+    # `iat` tiene resolución de segundos: se compara truncado, igual que el resto del backend.
+    if user.password_changed_at:
+        try:
+            emitido = int(payload.get("iat") or 0)
+        except (TypeError, ValueError):
+            emitido = 0
+        if emitido and emitido < int(user.password_changed_at.timestamp()):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Tu sesión expiró. Ingresa nuevamente")
     return user
 
 
