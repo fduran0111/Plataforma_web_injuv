@@ -45,11 +45,11 @@ export default function PostulantesPage() {
     e.preventDefault();
     setSending(true);
     try {
-      const res = await apiFetch<{ enviados: number; total: number }>(`/oportunidades/${id}/correo-masivo`, {
+      const res = await apiFetch<{ total: number }>(`/oportunidades/${id}/correo-masivo`, {
         method: "POST",
         body: { asunto, mensaje, filtro_estado: destinatarios },
       });
-      toast(`Correo enviado a ${res.enviados} de ${res.total} postulantes`);
+      toast(`Enviando correo a ${res.total} postulantes`);
       setCorreoOpen(false);
       setAsunto("");
       setMensaje("");

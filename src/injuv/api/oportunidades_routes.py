@@ -6,10 +6,20 @@ from datetime import date, datetime
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Query, UploadFile, status
-from sqlalchemy import Text, and_, cast, func, or_, select, update
+from sqlalchemy import Text, and_, cast, delete, func, or_, select, update
 
 from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion, require_voluntario
-from injuv.db.models import Asistencia, Oportunidad, Organizacion, Postulacion, Usuario
+from injuv.db.models import (
+    AcademiaDocumento,
+    Asistencia,
+    ForoMensaje,
+    Notificacion,
+    Oportunidad,
+    Organizacion,
+    Postulacion,
+    ReporteResena,
+    Usuario,
+)
 from injuv.db.session import new_session
 from injuv.schemas.oportunidades import AsistenciaDiaBody, CorreoMasivoBody, EncargadosBody, EstadoOportunidadBody, FechasBody, OportunidadBody, PostularBody
 from injuv.security.rbac import is_admin, normalize_role
@@ -216,7 +226,7 @@ def _encargados_validos(db: DbSession, org: Organizacion | None, ids: list[int])
     return unicos
 
 
-def _serialize(db: DbSession, op: Oportunidad) -> dict[str, Any]:
+def _serialize(db: DbSession, op: Oportunidad, con_telefono: bool = True) -> dict[str, Any]:
     org = db.get(Organizacion, op.organizacion_id)
     n = db.scalar(
         select(func.count(Postulacion.id)).where(
@@ -224,7 +234,16 @@ def _serialize(db: DbSession, op: Oportunidad) -> dict[str, Any]:
             Postulacion.usuario_id.not_in(op.encargados_ids or [-1]),
         )
     ) or 0
-    return serializers.oportunidad(op, org, n)
+    return serializers.oportunidad(op, org, n, con_telefono)
+
+
+def _puede_ver_telefono(user: Usuario | None, org: Organizacion | None) -> bool:
+    """El teléfono del encargado lo ve solo el equipo: INJUV o integrantes de la organización."""
+    if not user:
+        return False
+    return is_admin(user.rol) or bool(
+        org and (es_admin_organizacion(user, org) or user.organizacion_afiliada == org.id)
+    )
 
 
 def _apply_body(op: Oportunidad, body: OportunidadBody) -> None:
@@ -287,9 +306,15 @@ def listar_de_mi_organizacion(db: DbSession, org: MemberOrganization, user: Curr
     """Todos los voluntariados de la organización; `puede_gestionar` indica si la cuenta puede operar
     (administradora de la organización o tutora de ese voluntariado)."""
     lista = listar(db, estado="todas", organizacion_id=org.id, limit=500)
+    telefonos = dict(
+        db.execute(
+            select(Oportunidad.id, Oportunidad.responsable_telefono).where(Oportunidad.organizacion_id == org.id)
+        ).all()
+    )
     admin_org = es_admin_organizacion(user, org)
     for item in lista:
         item["puede_gestionar"] = admin_org or user.id in (item.get("encargados_ids") or [])
+        item["responsable_telefono"] = telefonos.get(item["id"]) or ""
     return lista
 
 
@@ -307,13 +332,13 @@ def listar_mis_tutorias(db: DbSession, user: CurrentUser) -> list[dict[str, Any]
         )
         .order_by(Oportunidad.created_at.desc())
     )
-    return [serializers.oportunidad(op, org, n) for op, org, n in db.execute(stmt).all()]
+    return [serializers.oportunidad(op, org, n, con_telefono=True) for op, org, n in db.execute(stmt).all()]
 
 
 @router.get("/{oportunidad_id}")
 def obtener(oportunidad_id: int, db: DbSession, user: OptionalUser) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
-    data = _serialize(db, op)
+    data = _serialize(db, op, _puede_ver_telefono(user, db.get(Organizacion, op.organizacion_id)))
     data["mi_postulacion"] = None
     if user:
         p = db.scalar(
@@ -476,7 +501,37 @@ def cambiar_estado(
 def eliminar(oportunidad_id: int, db: DbSession, user: CurrentUser) -> None:
     op = get_oportunidad_or_404(db, oportunidad_id)
     ensure_can_manage(db, op, user, solo_admin_org=True)
-    for p in db.scalars(select(Postulacion).where(Postulacion.oportunidad_id == op.id)):
+    postulaciones = db.scalars(select(Postulacion).where(Postulacion.oportunidad_id == op.id)).all()
+    # M8: un voluntariado con certificados emitidos u horas registradas no se puede borrar.
+    if any(
+        p.tiene_certificado
+        or p.ruta_certificado_pdf
+        or (p.estado == "Seleccionado" and (p.horas_voluntariado or 0) > 0)
+        for p in postulaciones
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Este voluntariado ya tiene participantes certificados; ciérralo en lugar de eliminarlo",
+        )
+    pids = [p.id for p in postulaciones]
+    # M8: todo lo asociado se borra en la misma transacción (los archivos, con errores solo logueados).
+    if pids:
+        db.execute(delete(Asistencia).where(Asistencia.postulacion_id.in_(pids)))
+        db.execute(delete(ReporteResena).where(ReporteResena.postulacion_id.in_(pids)))
+    db.execute(delete(ForoMensaje).where(ForoMensaje.oportunidad_id == op.id))
+    db.execute(
+        delete(Notificacion).where(
+            or_(
+                Notificacion.enlace == f"/organizacion/oportunidades/{op.id}",
+                Notificacion.enlace.like(f"%/oportunidades/{op.id}/%"),
+                Notificacion.enlace.like(f"%/oportunidades/{op.id}?%"),
+            )
+        )
+    )
+    for doc in db.scalars(select(AcademiaDocumento).where(AcademiaDocumento.oportunidad_id == op.id)):
+        files.delete("repositorio_academia", doc.archivo_filename)
+        db.delete(doc)
+    for p in postulaciones:
         files.delete("certificados_voluntarios", p.ruta_certificado_pdf)
         db.delete(p)
     files.delete(IMAGEN_FOLDER, op.imagen_filename)
@@ -746,8 +801,19 @@ def postular(
     return {"id": p.id, "estado": p.estado}
 
 
+def _enviar_correo_masivo(destinatarios, asunto: str, mensaje: str, titulo: str, org_nombre: str, de) -> None:
+    """A7: envío masivo en segundo plano; un correo que falla solo queda en el log."""
+    for email, nombre in destinatarios:
+        try:
+            mailer.send_mensaje_masivo(email, nombre or "", asunto, mensaje, titulo, org_nombre, de)
+        except Exception:  # noqa: BLE001
+            logger.exception("Falló el correo masivo a %s", email)
+
+
 @router.post("/{oportunidad_id}/correo-masivo")
-def correo_masivo(oportunidad_id: int, body: CorreoMasivoBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+def correo_masivo(
+    oportunidad_id: int, body: CorreoMasivoBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
+) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
     org = ensure_can_manage(db, op, user)
     if not mailer.is_configured():
@@ -768,13 +834,16 @@ def correo_masivo(oportunidad_id: int, body: CorreoMasivoBody, db: DbSession, us
     destinatarios = db.execute(stmt).all()
     if not destinatarios:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No hay postulantes para ese filtro")
-    org_nombre = (org.nombre if org else "") or "INJUV"
-    de = mailer.remitente(org)
-    enviados = sum(
-        mailer.send_mensaje_masivo(email, nombre or "", body.asunto, body.mensaje, op.titulo, org_nombre, de)
-        for email, nombre in destinatarios
+    background.add_task(
+        _enviar_correo_masivo,
+        destinatarios,
+        body.asunto,
+        body.mensaje,
+        op.titulo,
+        (org.nombre if org else "") or "INJUV",
+        mailer.remitente(org),
     )
-    return {"enviados": enviados, "total": len(destinatarios)}
+    return {"total": len(destinatarios)}
 
 
 IMAGEN_FOLDER = "imagenes_oportunidades"

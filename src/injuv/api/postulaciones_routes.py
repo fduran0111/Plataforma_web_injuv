@@ -147,7 +147,6 @@ def cambiar_estado(
     body: EstadoPostulacionBody,
     db: DbSession,
     user: CurrentUser,
-    background: BackgroundTasks,
 ) -> dict[str, Any]:
     p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
     if p.estado == ESTADO_DECLINADA:
@@ -185,7 +184,8 @@ def cambiar_estado(
             )
             db.commit()
             motivo = body.motivo_no_seleccion_otro or body.motivo_no_seleccion
-            background.add_task(mailer.notify_cambio_estado, u.email, u.nombre or "", op.titulo, body.estado, motivo, de)
+            # B1: el envío es sincrónico para informar si el correo de aviso salió de verdad.
+            data["correo_enviado"] = mailer.notify_cambio_estado(u.email, u.nombre or "", op.titulo, body.estado, motivo, de)
     return data
 
 
@@ -229,17 +229,20 @@ def asistencia(postulacion_id: int, body: AsistenciaBody, db: DbSession, user: C
 def resena_org(postulacion_id: int, body: ResenaOrgBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op, _ = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "evaluar al voluntario")
+    # B8: solo la primera evaluación avisa al voluntario; una edición posterior no repite el aviso.
+    ya_evaluado = p.resena_org_sobre_voluntario is not None or p.calificacion_org is not None
     p.resena_org_sobre_voluntario = (body.resena or "").strip() or None
     p.calificacion_org = round(body.calificacion, 1) if body.calificacion is not None else None
     p.resena_org_publica = body.es_publica
-    notificaciones.notificar(
-        db,
-        p.usuario_id,
-        "pendiente_calificar",
-        "Tu voluntariado terminó",
-        f"La organización ya te evaluó en «{op.titulo}». Cuéntanos cómo fue tu experiencia",
-        "/perfil",
-    )
+    if not ya_evaluado:
+        notificaciones.notificar(
+            db,
+            p.usuario_id,
+            "pendiente_calificar",
+            "Tu voluntariado terminó",
+            f"La organización ya te evaluó en «{op.titulo}». Cuéntanos cómo fue tu experiencia",
+            "/perfil",
+        )
     return _touch_and_return(db, p)
 
 
@@ -326,7 +329,9 @@ def eliminar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) 
 
 
 @router.post("/{postulacion_id}/enviar-certificado")
-def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbSession, user: CurrentUser) -> dict[str, str]:
+def enviar_certificado(
+    postulacion_id: int, body: EnviarCertificadoBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
+) -> dict[str, str]:
     p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
     pdf = files.leer_bytes(CERT_FOLDER, p.ruta_certificado_pdf)
     if pdf is None:
@@ -336,7 +341,9 @@ def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbS
     destino = u.email if u else None
     if not mailer.is_configured():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "El correo saliente no está configurado en el servidor")
-    ok = mailer.send_email(
+    # A7: el envío va en segundo plano; la ruta responde de inmediato.
+    background.add_task(
+        mailer.send_email,
         destino,
         f"Certificado de voluntariado - {op.titulo}",
         "Certificado de voluntariado",
@@ -346,9 +353,7 @@ def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbS
         attachment=("certificado_voluntariado.pdf", pdf, "application/pdf"),
         de=mailer.remitente(org),
     )
-    if not ok:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudo enviar el correo")
-    return {"message": f"Certificado enviado a {destino}"}
+    return {"message": f"El certificado se está enviando a {destino}"}
 
 
 @router.post("/{postulacion_id}/correo")

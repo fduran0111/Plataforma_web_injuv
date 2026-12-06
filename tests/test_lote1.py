@@ -211,3 +211,24 @@ class Lote1Test(TestCase):
                               json={"horas_voluntariado": 10}, headers=self.auth[1])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.db.get(Usuario, 3).hora_voluntariado, 10)
+
+    def test_eliminar_voluntariado_con_certificados_u_horas_da_409(self):
+        # M8: con certificado emitido o seleccionado con horas no se borra nada.
+        for op_id, kw in ((1, {"tiene_certificado": True}), (2, {"estado": "Seleccionado", "horas_voluntariado": 4})):
+            estado = kw.pop("estado", "Pendiente de revisión")
+            p = self._postulacion(3, op_id, estado, "Confirmado", **kw)
+            r = self.client.delete(f"/oportunidades/{op_id}", headers=self.auth[1])
+            self.assertEqual(r.status_code, 409, op_id)
+            self.assertEqual(
+                r.json()["detail"], "Este voluntariado ya tiene participantes certificados; ciérralo en lugar de eliminarlo"
+            )
+            self.assertIsNotNone(self.db.get(Postulacion, p.id))
+            self.assertIsNotNone(self.db.get(Oportunidad, op_id))
+            self.db.delete(p)
+            self.db.commit()
+        # Sin esos datos el borrado completo sigue igual.
+        p = self._postulacion(4, 2, "Pendiente de revisión", "Pendiente")
+        r = self.client.delete("/oportunidades/2", headers=self.auth[1])
+        self.assertEqual(r.status_code, 204)
+        self.assertIsNone(self.db.get(Postulacion, p.id))
+        self.assertIsNone(self.db.get(Oportunidad, 2))
