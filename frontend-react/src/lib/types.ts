@@ -275,7 +275,14 @@ export type Serie = { label: string; cantidad: number }[];
 export type EstadisticasAdmin = {
   resumen: Record<string, number>;
   anio: number;
-  usuarios_por_mes: Serie;
+  /** El año actual más los años que tienen registros, de más nuevo a más antiguo. */
+  anios: number[];
+  /** Mes pedido (1-12). Con mes, las tres series `*_por_mes` traen un valor por día. */
+  mes: number | null;
+  /** Filtros aplicados a todo salvo `resumen` (nombre de la región y de la organización). */
+  filtros: { region: string | null; organizacion: string | null };
+  /** `null` al filtrar por organización: los usuarios no pertenecen a una. */
+  usuarios_por_mes: Serie | null;
   oportunidades_por_mes: Serie;
   postulaciones_por_mes: Serie;
   oportunidades_por_area: Serie;
