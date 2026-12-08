@@ -3,24 +3,37 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func, select
 
 from injuv.api.auth_routes import session_payload
 from injuv.api.deps import CurrentUser, DbSession, require_roles
+from injuv.api.oportunidades_routes import _dias_con_lista, _dias_presentes
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.schemas.perfiles import EliminarCuentaBody, PerfilUsuarioBody
 from injuv.security.passwords import verify_password
 from injuv.services import files, serializers
 from injuv.services.cuentas import eliminar_usuario
+from injuv.services.cv_social import generar_cv_social
 
 router = APIRouter(prefix="/usuarios", tags=["Usuarios"])
 
-FOTO_FOLDER = "perfiles_usuarios"
+FOTO_FOLDER = files.FOTO_PERFIL_FOLDER
 CERT_PERSONAL_FOLDER = "certificados_personales"
 TipoCertificado = Literal["antecedentes", "inhabilidades"]
+
+
+@router.get("/me/cv-social", response_class=Response, responses={200: {"content": {"application/pdf": {}}}})
+def descargar_cv_social(user: CurrentUser, db: DbSession) -> Response:
+    nombre = "_".join("".join(c if c.isalnum() else " " for c in f"{user.nombre or ''} {user.apellido or ''}").split())
+    archivo = quote(f"cv_social_{nombre or 'voluntario'}.pdf")
+    return Response(generar_cv_social(db, user), media_type="application/pdf", headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{archivo}",
+        "Cache-Control": "private, no-store",
+    })
 
 
 @router.put("/me")
@@ -94,7 +107,14 @@ def mis_postulaciones(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
         .where(Postulacion.usuario_id == user.id)
         .order_by(Postulacion.created_at.desc().nullslast())
     ).all()
-    return [serializers.postulacion_para_usuario(p, op, org) for p, op, org in rows]
+    return [
+        {
+            **serializers.postulacion_para_usuario(p, op, org),
+            "dias_asistidos": _dias_presentes(db, op, p),
+            "dias_con_lista": len(_dias_con_lista(db, op)),
+        }
+        for p, op, org in rows
+    ]
 
 
 @router.post("/me/certificados")

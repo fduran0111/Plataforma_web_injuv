@@ -4,15 +4,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, Response
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, extract, func, or_, select
 
 from injuv.api.deps import CurrentUser, DbSession, MemberOrganization, OwnOrganization
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResena, SolicitudOrganizacion, Usuario
 from injuv.schemas.perfiles import MiembroBody, MiembroRolBody, OrganizacionBody, SolicitudOrganizacionBody
-from injuv.services import files, notificaciones, serializers
-from injuv.services.certificado import generar_certificado
+from injuv.services import files, mailer, notificaciones, reportes_excel, serializers
+from injuv.services.certificado import MESES, generar_certificado
 from injuv.services.catalogo import ESTADO_DECLINADA, limpiar_rut, rechazo_participacion, voluntariado_terminado
 
 router = APIRouter(prefix="/organizaciones", tags=["Organizaciones"])
@@ -142,6 +142,41 @@ def mis_solicitudes(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
 @router.get("/mia/resenas")
 def mis_resenas(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
     return _resenas(db, org.id, solo_publicas=False)
+
+
+@router.get("/mia/reporte-impacto")
+def reporte_impacto(
+    db: DbSession,
+    org: OwnOrganization,
+    anio: int | None = Query(None, ge=2000, le=2100),
+    mes: int | None = Query(None, ge=1, le=12),
+) -> Response:
+    """Excel con las postulaciones de los voluntariados de la organización: todo el historial o solo las
+    recibidas en un mes (`anio` + `mes`). Solo sus administradores."""
+    if (anio is None) != (mes is None):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Indica el año y el mes juntos")
+    stmt = (
+        select(Postulacion, Oportunidad, Usuario)
+        .join(Oportunidad, Oportunidad.id == Postulacion.oportunidad_id)
+        .outerjoin(Usuario, Usuario.id == Postulacion.usuario_id)
+        .where(Oportunidad.organizacion_id == org.id)
+        .order_by(Oportunidad.titulo, Oportunidad.id, Postulacion.created_at)
+    )
+    if mes:
+        stmt = stmt.where(
+            extract("year", Postulacion.created_at) == anio, extract("month", Postulacion.created_at) == mes
+        )
+    filas = [tuple(f) for f in db.execute(stmt).all()]
+    periodo = f"{MESES[mes - 1]} de {anio}" if mes else None
+    sufijo = f"{anio}_{mes:02d}" if mes else f"{datetime.now():%Y%m%d}"
+    return Response(
+        reportes_excel.generar_excel_impacto(org, filas, periodo),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="reporte_impacto_{sufijo}.xlsx"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 @router.get("/{org_id}")
@@ -408,7 +443,9 @@ def listar_miembros(db: DbSession, org: OwnOrganization, user: CurrentUser) -> d
 
 
 @router.post("/mia/miembros", status_code=status.HTTP_201_CREATED)
-def agregar_miembro(body: MiembroBody, db: DbSession, org: OwnOrganization) -> dict[str, Any]:
+def agregar_miembro(
+    body: MiembroBody, db: DbSession, org: OwnOrganization, background: BackgroundTasks
+) -> dict[str, Any]:
     u = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
     if not u:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay una cuenta registrada con ese correo")
@@ -441,9 +478,19 @@ def agregar_miembro(body: MiembroBody, db: DbSession, org: OwnOrganization) -> d
         db,
         u.id,
         "miembro_agregado",
-        "Te sumaste a una organización",
-        f"Ahora eres parte del equipo de {org.nombre}",
+        "Te agregaron a una organización",
+        f"«{org.nombre}» te sumó como miembro. Tu historial de voluntariado y certificados "
+        "anteriores siguen disponibles en tu perfil, en modo lectura.",
         "/organizacion",
+    )
+    background.add_task(
+        mailer.send_email,
+        u.email,
+        f"Te agregaron a «{org.nombre}» en INJUV",
+        "Nueva organización",
+        f"<p>La organización <strong>{org.nombre}</strong> te agregó como miembro en la plataforma INJUV.</p>"
+        "<p>Tu historial de voluntariado y certificados anteriores siguen disponibles en tu perfil.</p>",
+        de=mailer.remitente(org),
     )
     db.commit()
     return _miembro(u)

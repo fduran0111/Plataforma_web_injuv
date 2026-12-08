@@ -13,6 +13,7 @@ import { downloadFile, fileUrl } from "@/lib/api";
 import { ROL_LABEL } from "@/lib/constants";
 import { formatDate, formatNumber, fullName } from "@/lib/format";
 import type { CertificadoPersonal, PostulacionUsuario, Usuario } from "@/lib/types";
+import { useToast } from "@/providers/ToastProvider";
 
 type Modo = "perfil" | "datos" | "documentos";
 
@@ -109,6 +110,18 @@ function Perfil({ user }: { user: Usuario }) {
   const params = useSearchParams();
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
+  const [descargando, setDescargando] = useState(false);
+  const toast = useToast();
+  async function descargarCV() {
+    setDescargando(true);
+    try {
+      await downloadFile("/usuarios/me/cv-social", "cv_social_voluntario.pdf");
+    } catch {
+      toast("No se pudo descargar tu CV Social. Inténtalo de nuevo.", "error");
+    } finally {
+      setDescargando(false);
+    }
+  }
   const esVoluntario = user.rol === "user" && !user.organizacion;
   // El historial se lee para cualquier cuenta: una cuenta de organización conserva en solo
   // lectura sus postulaciones y certificados anteriores, aunque ya no pueda postular.
@@ -173,6 +186,11 @@ function Perfil({ user }: { user: Usuario }) {
                   </span>
                 )}
               </div>
+              {tieneHistorial && (
+                <Button variant="outline" className="mt-4" loading={descargando} onClick={descargarCV}>
+                  <Download aria-hidden className="h-4 w-4" /> Descargar CV Social
+                </Button>
+              )}
             </div>
           </div>
         </section>

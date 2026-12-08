@@ -52,7 +52,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["certificado", "certificación", "documento", "comprobante", "horas", "validación"],
     response:
-      "Sí. El certificado digital se emite cuando cumples las horas del voluntariado y podrás descargarlo desde Mis voluntariados en tu perfil. Tus horas de voluntariado quedan registradas en tu cuenta.",
+      "Sí. Cuando la organización confirma tu participación puede emitir un certificado digital, que podrás descargar desde Mis voluntariados en tu perfil. Tus horas de voluntariado quedan registradas en tu cuenta.",
   },
   {
     keywords: ["organización", "ong", "fundación", "registrar organización", "ser anfitrión", "publicar"],
@@ -67,7 +67,7 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["retirar", "cancelar postulación", "anular", "ya no puedo", "desistir", "retiro"],
     response:
-      "Puedes retirar una postulación desde tu perfil, en Mis voluntariados, mientras esté pendiente (antes de ser seleccionada); ten en cuenta que retirarte es definitivo. Si ya fuiste seleccionado y no podrás asistir, avisa a la organización lo antes posible usando sus datos de contacto.",
+      "Puedes retirar una postulación desde tu perfil, en Mis voluntariados, en cualquier momento; ten en cuenta que no podrás volver a postular a ese mismo voluntariado. Si ya fuiste seleccionado y no podrás asistir, avisa a la organización lo antes posible usando sus datos de contacto.",
   },
   {
     keywords: ["no me seleccionaron", "rechazado", "rechazada", "no quedé", "no fui seleccionado", "no seleccionado"],

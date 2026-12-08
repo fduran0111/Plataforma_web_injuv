@@ -4,6 +4,7 @@ from __future__ import annotations
 import csv
 import html
 import io
+from calendar import monthrange
 from datetime import datetime
 from typing import Any, Literal
 
@@ -25,7 +26,7 @@ from injuv.db.models import (
     SolicitudOrganizacion,
     Usuario,
 )
-from injuv.services import mailer, notificaciones, serializers
+from injuv.services import mailer, notificaciones, reportes_excel, serializers
 from injuv.services.cuentas import eliminar_organizacion, eliminar_usuario
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -74,43 +75,116 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
     }
 
 
-def _serie_mensual(db: DbSession, column, anio: int) -> list[dict[str, Any]]:
-    rows = dict(
-        db.execute(
-            select(extract("month", column), func.count())
-            .where(extract("year", column) == anio)
-            .group_by(extract("month", column))
+def _periodo(column, anio: int, mes: int | None) -> list:
+    return [extract("year", column) == anio, *([extract("month", column) == mes] if mes else [])]
+
+
+def _serie(db: DbSession, column, anio: int, mes: int | None, *where) -> list[dict[str, Any]]:
+    """Cantidad por mes del año o, si se pide un mes, por día de ese mes."""
+    unidad = extract("day" if mes else "month", column)
+    rows = {
+        int(k): int(n)
+        for k, n in db.execute(
+            select(unidad, func.count()).where(*_periodo(column, anio, mes), *where).group_by(unidad)
         ).all()
-    )
-    return [{"label": MESES[m - 1], "cantidad": int(rows.get(m, 0))} for m in range(1, 13)]
+    }
+    if mes:
+        return [{"label": str(d), "cantidad": rows.get(d, 0)} for d in range(1, monthrange(anio, mes)[1] + 1)]
+    return [{"label": MESES[m - 1], "cantidad": rows.get(m, 0)} for m in range(1, 13)]
 
 
 @router.get("/estadisticas")
-def estadisticas(db: DbSession, _: AdminUser, anio: int | None = None) -> dict[str, Any]:
+def estadisticas(
+    db: DbSession,
+    _: AdminUser,
+    anio: int | None = None,
+    mes: int | None = Query(None, ge=1, le=12),
+    region: str | None = None,
+    organizacion_id: int | None = None,
+) -> dict[str, Any]:
+    """`resumen` son totales acumulados sin filtros. El resto cuenta registros creados en `anio`
+    (o solo en `mes`, y entonces las series van por día), acotados a la región y la organización pedidas."""
     anio = anio or datetime.now().year
+    region = (region or "").strip() or None
+    org = db.get(Organizacion, organizacion_id) if organizacion_id else None
+    if organizacion_id and not org:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Organización no encontrada")
+    # Un voluntariado pertenece a la región de su ubicación principal.
+    filtro_op = [Oportunidad.region_opor == region] if region else []
+    if org:
+        filtro_op.append(Oportunidad.organizacion_id == org.id)
+    filtro_post = [Postulacion.oportunidad_id.in_(select(Oportunidad.id).where(*filtro_op))] if filtro_op else []
+    op_del_anio = [*_periodo(Oportunidad.created_at, anio, mes), *filtro_op]
     area = func.coalesce(func.nullif(Oportunidad.tipo_de_voluntariado, ""), "Sin área")
-    por_area = db.execute(select(area, func.count()).group_by(area).order_by(func.count().desc())).all()
+    por_area = db.execute(
+        select(area, func.count()).where(*op_del_anio).group_by(area).order_by(func.count().desc())
+    ).all()
     estado_post = func.coalesce(Postulacion.estado, "Sin estado")
     por_estado_post = db.execute(
-        select(estado_post, func.count()).group_by(estado_post).order_by(func.count().desc())
+        select(estado_post, func.count())
+        .where(*_periodo(Postulacion.created_at, anio, mes), *filtro_post)
+        .group_by(estado_post)
+        .order_by(func.count().desc())
     ).all()
+    # Por id: dos organizaciones con el mismo nombre no se suman entre sí.
     top_orgs = db.execute(
         select(Organizacion.nombre, func.count(Oportunidad.id))
         .join(Oportunidad, Oportunidad.organizacion_id == Organizacion.id)
-        .group_by(Organizacion.nombre)
-        .order_by(func.count(Oportunidad.id).desc())
+        .where(*op_del_anio)
+        .group_by(Organizacion.id, Organizacion.nombre)
+        .order_by(func.count(Oportunidad.id).desc(), Organizacion.id)
         .limit(8)
     ).all()
+    # Años navegables: el actual y los que tienen algún registro en las tres series mensuales.
+    con_registro = set()
+    for col in (Usuario.created_at, Oportunidad.created_at, Postulacion.created_at):
+        con_registro |= {
+            int(y) for y, in db.execute(select(extract("year", col)).where(col.is_not(None)).distinct())
+        }
+    anios = sorted(con_registro | {anio}, reverse=True)
     return {
         "resumen": resumen_estadisticas(db),
         "anio": anio,
-        "usuarios_por_mes": _serie_mensual(db, Usuario.created_at, anio),
-        "oportunidades_por_mes": _serie_mensual(db, Oportunidad.created_at, anio),
-        "postulaciones_por_mes": _serie_mensual(db, Postulacion.created_at, anio),
+        "anios": anios,
+        "mes": mes,
+        "filtros": {"region": region, "organizacion": org.nombre if org else None},
+        # Un usuario no pertenece a una organización: con ese filtro la serie no aplica.
+        # Con `mes`, las tres series son por día aunque mantengan el nombre.
+        "usuarios_por_mes": None if org else _serie(
+            db, Usuario.created_at, anio, mes, *([Usuario.region == region] if region else [])
+        ),
+        "oportunidades_por_mes": _serie(db, Oportunidad.created_at, anio, mes, *filtro_op),
+        "postulaciones_por_mes": _serie(db, Postulacion.created_at, anio, mes, *filtro_post),
         "oportunidades_por_area": [{"label": a, "cantidad": n} for a, n in por_area],
         "postulaciones_por_estado": [{"label": e, "cantidad": n} for e, n in por_estado_post],
         "oportunidades_por_organizacion": [{"label": o or "Sin nombre", "cantidad": n} for o, n in top_orgs],
     }
+
+
+@router.get("/estadisticas/exportar")
+def exportar_estadisticas(
+    db: DbSession,
+    admin: AdminUser,
+    anio: int | None = None,
+    mes: int | None = Query(None, ge=1, le=12),
+    region: str | None = None,
+    organizacion_id: int | None = None,
+) -> Response:
+    """Excel con las mismas cifras del panel para el período y los filtros pedidos."""
+    datos = estadisticas(db, admin, anio, mes, region, organizacion_id)
+    periodo = f"{datos['anio']}_{mes:02d}" if mes else str(datos["anio"])
+    return _excel(reportes_excel.generar_excel(datos), f"estadisticas_injuv_{periodo}")
+
+
+def _excel(contenido: bytes, nombre: str) -> Response:
+    return Response(
+        contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}_{datetime.now():%Y%m%d}.xlsx"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 # ---------- Usuarios ----------
@@ -229,21 +303,36 @@ def borrar_usuario(user_id: int, db: DbSession, admin: AdminUser) -> None:
 # ---------- Organizaciones y oportunidades ----------
 
 
-@router.get("/organizaciones")
-def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
+def _organizaciones_con_admin(db: DbSession, region: str | None = None) -> list[tuple[Organizacion, int, Usuario | None]]:
     counts = (
         select(Oportunidad.organizacion_id, func.count(Oportunidad.id).label("n"))
         .group_by(Oportunidad.organizacion_id)
         .subquery()
     )
-    rows = db.execute(
+    stmt = (
         select(Organizacion, func.coalesce(counts.c.n, 0), Usuario)
         .outerjoin(counts, counts.c.organizacion_id == Organizacion.id)
         .outerjoin(Usuario, Usuario.id == Organizacion.id_usuario_org)
         .order_by(Organizacion.nombre)
-    ).all()
+    )
+    if region:
+        stmt = stmt.where(Organizacion.region == region)
+    return [tuple(row) for row in db.execute(stmt).all()]
+
+
+@router.get("/organizaciones/exportar")
+def exportar_organizaciones(db: DbSession, _: AdminUser, region: str | None = None) -> Response:
+    region = (region or "").strip() or None
+    return _excel(
+        reportes_excel.generar_excel_organizaciones(_organizaciones_con_admin(db, region), region),
+        "organizaciones_injuv",
+    )
+
+
+@router.get("/organizaciones")
+def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
     result = []
-    for org, n, admin in rows:
+    for org, n, admin in _organizaciones_con_admin(db):
         data = serializers.organizacion(org, n)
         data["admin_nombre"] = serializers.nombre_completo(admin) if admin else None
         data["admin_email"] = admin.email if admin else None
@@ -361,6 +450,7 @@ def resenas(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
             "organizacion_id": org_id,
             "organizacion_nombre": org or "",
             "usuario_nombre": serializers.nombre_completo(u),
+            "usuario_email": (u.email if u else "") or "",
         }
         for p, titulo, org_id, org, u in rows
     ]

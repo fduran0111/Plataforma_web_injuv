@@ -42,6 +42,11 @@ def _get(db: DbSession, postulacion_id: int) -> tuple[Postulacion, Oportunidad]:
 
 
 def _own(db: DbSession, postulacion_id: int, user: Usuario) -> tuple[Postulacion, Oportunidad]:
+    if user.rol != "user":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Tu cuenta pertenece a una organización: su historial de voluntariado es de solo lectura",
+        )
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Esta postulación no es tuya")
@@ -53,7 +58,7 @@ def _managed(
 ) -> tuple[Postulacion, Oportunidad, Organizacion | None]:
     """`solo_admin_org`: acciones que no puede hacer un tutor (estado de la postulación y certificados)."""
     p, op = _get(db, postulacion_id)
-    return p, op, ensure_can_manage(db, op, user, solo_admin_org=solo_admin_org)
+    return p, op, ensure_can_manage(db, op, user, solo_admin_org=solo_admin_org, incluir_admin=False)
 
 
 def _touch_and_return(db: DbSession, p: Postulacion) -> dict[str, Any]:
@@ -291,7 +296,7 @@ async def subir_certificado(
     user: CurrentUser,
     certificado: UploadFile = File(...),
 ) -> dict[str, Any]:
-    p, op, _ = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, _ = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "subir el certificado")
     name, _, _ = await files.save_upload(certificado, CERT_FOLDER, f"certificado_{p.id}", {".pdf"}, 10)
     files.delete(CERT_FOLDER, p.ruta_certificado_pdf)
@@ -303,7 +308,7 @@ async def subir_certificado(
 @router.post("/{postulacion_id}/certificado/generar")
 def generar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Emite el certificado estándar INJUV con los datos de la postulación (sin subir un PDF a mano)."""
-    p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, org = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "emitir el certificado")
     voluntario = db.get(Usuario, p.usuario_id)
     plantilla = files.leer_bytes("plantillas_certificado", org.certificado_plantilla) if org else None
@@ -332,7 +337,7 @@ def eliminar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) 
 def enviar_certificado(
     postulacion_id: int, body: EnviarCertificadoBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
 ) -> dict[str, str]:
-    p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, org = _managed(db, postulacion_id, user)
     pdf = files.leer_bytes(CERT_FOLDER, p.ruta_certificado_pdf)
     if pdf is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No hay certificado subido para esta postulación")

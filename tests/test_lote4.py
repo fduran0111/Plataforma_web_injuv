@@ -135,11 +135,11 @@ class Lote4Test(TestCase):
 
     # ---------- M9: límite de intentos ----------
 
-    def test_seis_intentos_de_login_dan_429(self):
+    def test_recuperacion_conserva_su_limite_de_cinco_intentos(self):
         for _ in range(5):
-            r = self.client.post("/auth/login", json={"email": "v@v.cl", "password": "mala"})
-            self.assertEqual(r.status_code, 401)
-        r = self.client.post("/auth/login", json={"email": "v@v.cl", "password": "mala"})
+            r = self.client.post("/auth/recuperar", json={"email": "inexistente@example.org"})
+            self.assertEqual(r.status_code, 200)
+        r = self.client.post("/auth/recuperar", json={"email": "inexistente@example.org"})
         self.assertEqual(r.status_code, 429)
         self.assertEqual(r.json()["detail"], "Demasiados intentos. Espera unos minutos e inténtalo de nuevo")
 

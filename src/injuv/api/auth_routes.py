@@ -24,11 +24,13 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 DEMASIADOS_INTENTOS = "Demasiados intentos. Espera unos minutos e inténtalo de nuevo"
 
 
-def _limitar(request: Request, correo: str) -> None:
-    """M9: 5 intentos en 10 minutos por IP y por correo (contador en memoria, por instancia)."""
+def _ip(request: Request) -> str:
     ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    if not ip and request.client:
-        ip = request.client.host
+    return ip or (request.client.host if request.client else "?")
+
+
+def _limitar(request: Request, correo: str) -> None:
+    ip = _ip(request)
     if not rate_limit.permitido(f"ip:{ip}") or not rate_limit.permitido(f"correo:{correo.lower()}"):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
 
@@ -50,7 +52,9 @@ def _token_response(db: DbSession, user: Usuario) -> dict[str, Any]:
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
-def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
+def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, Any]:
+    if not rate_limit.permitido(f"registro:{_ip(request)}", maximo=5, ventana=3600):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
     email = body.email.lower()
     if db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "El email ya está registrado")
@@ -67,6 +71,7 @@ def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
         hora_voluntariado=0,
         certificado_voluntariado=[],
         certificado_personales=[],
+        habilidades=[],
         created_at=datetime.now(),
     )
     db.add(user)
@@ -77,10 +82,13 @@ def register(body: RegisterBody, db: DbSession) -> dict[str, Any]:
 
 @router.post("/login")
 def login(body: LoginBody, request: Request, db: DbSession) -> dict[str, Any]:
-    _limitar(request, body.email)
-    user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == body.email.lower()))
+    correo = body.email.lower()
+    if not rate_limit.permitido(f"login:{correo}:{_ip(request)}", maximo=8):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
+    user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == correo))
     if not user or not verify_password(body.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Email o contraseña incorrectos")
+    rate_limit.limpiar_login(correo)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
         db.commit()

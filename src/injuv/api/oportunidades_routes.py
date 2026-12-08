@@ -85,6 +85,32 @@ def cerrar_convocatorias_vencidas(db: DbSession) -> None:
         db.commit()
 
 
+def _dias_presentes(db: DbSession, op: Oportunidad, p: Postulacion) -> int:
+    """Días en que el postulante quedó presente, dentro del período del voluntariado."""
+    stmt = select(func.count(Asistencia.fecha)).where(
+        Asistencia.postulacion_id == p.id, Asistencia.presente.is_(True)
+    )
+    if op.fecha_inicio_voluntariado:
+        stmt = stmt.where(Asistencia.fecha >= op.fecha_inicio_voluntariado)
+    if op.fecha_fin_voluntariado:
+        stmt = stmt.where(Asistencia.fecha <= op.fecha_fin_voluntariado)
+    return int(db.scalar(stmt) or 0)
+
+
+def _dias_con_lista(db: DbSession, op: Oportunidad) -> set[date]:
+    """Fechas dentro del período del voluntariado en las que se pasó lista de asistencia."""
+    stmt = (
+        select(Asistencia.fecha)
+        .join(Postulacion, Postulacion.id == Asistencia.postulacion_id)
+        .where(Postulacion.oportunidad_id == op.id)
+    )
+    if op.fecha_inicio_voluntariado:
+        stmt = stmt.where(Asistencia.fecha >= op.fecha_inicio_voluntariado)
+    if op.fecha_fin_voluntariado:
+        stmt = stmt.where(Asistencia.fecha <= op.fecha_fin_voluntariado)
+    return set(db.scalars(stmt.distinct()).all())
+
+
 def _avisar_certificado_no_emitido(
     db: DbSession, op: Oportunidad, org: Organizacion | None, p: Postulacion, voluntario: Usuario, detalle: str
 ) -> None:
@@ -108,15 +134,14 @@ def _avisar_certificado_no_emitido(
         db,
         destinatarios,
         "certificado_asistencia",
-        "Certificado pendiente",
+        "Certificado pendiente por asistencia",
         f"{serializers.nombre_completo(voluntario)}: {detalle} en «{op.titulo}»",
         f"/organizacion/oportunidades/{op.id}",
     )
 
 
 def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
-    """Genera el certificado de cada seleccionado que cumplió las horas del voluntariado y aún
-    no lo tiene. Si no alcanza las horas requeridas, no emite y avisa una sola vez al equipo."""
+    """Emite por asistencia completa a las listas del período, no por horas declaradas."""
     from injuv.services import certificado as certificado_service
     from injuv.services.catalogo import voluntariado_terminado
 
@@ -137,17 +162,21 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
     ]
     if not pendientes:
         return 0
-    requeridas = op.horas_voluntariado or 0
+    dias_lista = _dias_con_lista(db, op)
     for p in pendientes:
         voluntario = db.get(Usuario, p.usuario_id)
         if not voluntario:
             continue
-        registradas = p.horas_voluntariado or 0
-        if registradas < requeridas:
-            _avisar_certificado_no_emitido(
-                db, op, org, p, voluntario,
-                f"{registradas} de {requeridas} horas requeridas registradas",
+        presentes = db.scalars(select(Asistencia.fecha).where(
+            Asistencia.postulacion_id == p.id, Asistencia.presente.is_(True)
+        ))
+        faltantes = sorted(dias_lista.difference(presentes))
+        if not dias_lista or faltantes:
+            detalle = (
+                "sin asistencia registrada los días " + ", ".join(d.strftime("%d-%m-%Y") for d in faltantes)
+                if faltantes else "sin listas de asistencia"
             )
+            _avisar_certificado_no_emitido(db, op, org, p, voluntario, detalle)
             continue
         if plantilla:
             pdf = certificado_service.estampar_sobre_plantilla(plantilla, p, op, org, voluntario)
@@ -174,7 +203,20 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
 def emitir_certificados_de_terminados(db: DbSession) -> None:
     """Emite los certificados pendientes de todos los voluntariados que ya terminaron."""
     ops = db.scalars(
-        select(Oportunidad).where(Oportunidad.fecha_fin_voluntariado <= date.today())
+        select(Oportunidad).where(
+            Oportunidad.fecha_fin_voluntariado <= date.today(),
+            select(Postulacion.id)
+            .where(
+                Postulacion.oportunidad_id == Oportunidad.id,
+                Postulacion.estado == "Seleccionado",
+                func.coalesce(Postulacion.tiene_certificado, False) == False,  # noqa: E712
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+            .exists(),
+        )
     ).all()
     for op in ops:
         emitir_certificados_pendientes(db, op)
@@ -187,11 +229,14 @@ def get_oportunidad_or_404(db: DbSession, oportunidad_id: int) -> Oportunidad:
     return op
 
 
-def ensure_can_manage(db: DbSession, op: Oportunidad, user: Usuario, solo_admin_org: bool = False) -> Organizacion | None:
-    """Admin INJUV, administrador de la organización ("super tutor") o, salvo `solo_admin_org`, un integrante
-    encargado del voluntariado ("tutor": asistencia, horas, reseñas y correo a sus voluntarios)."""
+def ensure_can_manage(
+    db: DbSession, op: Oportunidad, user: Usuario, solo_admin_org: bool = False, incluir_admin: bool = True
+) -> Organizacion | None:
+    """Admin INJUV (salvo `incluir_admin=False`, p. ej. gestión de postulantes que es privada), administrador
+    de la organización ("super tutor") o, salvo `solo_admin_org`, un integrante encargado del voluntariado
+    ("tutor": asistencia, horas, reseñas y correo a sus voluntarios)."""
     org = db.get(Organizacion, op.organizacion_id)
-    if is_admin(user.rol) or es_admin_organizacion(user, org):
+    if (incluir_admin and is_admin(user.rol)) or es_admin_organizacion(user, org):
         return org
     if org and not solo_admin_org and user.organizacion_afiliada == org.id and user.id in (op.encargados_ids or []):
         return org
@@ -204,12 +249,21 @@ def ensure_can_manage(db: DbSession, op: Oportunidad, user: Usuario, solo_admin_
 
 
 def ensure_can_view(db: DbSession, op: Oportunidad, user: Usuario) -> Organizacion | None:
-    """Lectura del voluntariado y sus postulantes: admin INJUV o cualquier integrante de la organización
-    (administradora o miembro). Gestionar sigue requiriendo ensure_can_manage."""
+    """Lectura de postulantes, fichas y documentos personales: administrador de la organización o un
+    integrante encargado (tutor) de ese voluntariado. El admin INJUV no accede (privacidad)."""
     org = db.get(Organizacion, op.organizacion_id)
-    if is_admin(user.rol) or es_admin_organizacion(user, org):
+    if es_admin_organizacion(user, org):
         return org
     if org and user.organizacion_afiliada == org.id:
+        return org
+    raise HTTPException(status.HTTP_403_FORBIDDEN, "No tienes permisos sobre esta oportunidad")
+
+
+def ensure_can_view_member(db: DbSession, op: Oportunidad, user: Usuario) -> Organizacion | None:
+    """Lectura del voluntariado para todo integrante de la organización (modo lectura); excluye al admin
+    INJUV, que solo conoce los contadores."""
+    org = db.get(Organizacion, op.organizacion_id)
+    if org and (es_admin_organizacion(user, org) or user.organizacion_afiliada == org.id):
         return org
     raise HTTPException(status.HTTP_403_FORBIDDEN, "No tienes permisos sobre esta oportunidad")
 
@@ -562,14 +616,22 @@ def postulantes(oportunidad_id: int, db: DbSession, user: CurrentUser, estado: s
     )
     if estado:
         stmt = stmt.where(Postulacion.estado == estado)
-    return [serializers.postulacion_para_org(p, u, op) for p, u in db.execute(stmt).all()]
+    dias_lista = len(_dias_con_lista(db, op))
+    return [
+        {
+            **serializers.postulacion_para_org(p, u, op),
+            "dias_asistidos": _dias_presentes(db, op, p),
+            "dias_con_lista": dias_lista,
+        }
+        for p, u in db.execute(stmt).all()
+    ]
 
 
 @router.get("/{oportunidad_id}/asistencias")
 def asistencias_dia(oportunidad_id: int, fecha: date, db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
     """Asistencia registrada en una fecha concreta (historial diario del voluntariado)."""
     op = get_oportunidad_or_404(db, oportunidad_id)
-    ensure_can_view(db, op, user)
+    ensure_can_view_member(db, op, user)
     rows = db.scalars(
         select(Asistencia)
         .join(Postulacion, Postulacion.id == Asistencia.postulacion_id)
@@ -580,9 +642,9 @@ def asistencias_dia(oportunidad_id: int, fecha: date, db: DbSession, user: Curre
 
 @router.put("/{oportunidad_id}/asistencias")
 def guardar_asistencias_dia(oportunidad_id: int, body: AsistenciaDiaBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    """Guarda la lista de un día: upsert por postulante y el flag de actividad sigue la última lista."""
+    """Guarda la lista de un día: upsert por postulante y el flag de actividad sigue el 100% de asistencia."""
     op = get_oportunidad_or_404(db, oportunidad_id)
-    ensure_can_manage(db, op, user)
+    ensure_can_manage(db, op, user, incluir_admin=False)
     # M17: solo días del período del voluntariado y nunca un día futuro.
     if body.fecha > date.today():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No puedes pasar lista de un día futuro")
@@ -612,8 +674,10 @@ def guardar_asistencias_dia(oportunidad_id: int, body: AsistenciaDiaBody, db: Db
             row.presente = reg.presente
             row.registrado_por = user.id
             row.updated_at = datetime.now()
-        p.asistencia_actividad = "SI" if reg.presente else "No"
         guardados += 1
+    for p in validos.values():
+        registros = db.scalars(select(Asistencia).where(Asistencia.postulacion_id == p.id)).all()
+        p.asistencia_actividad = ("SI" if all(r.presente for r in registros) else "No") if registros else None
     db.commit()
     return {"fecha": body.fecha.isoformat(), "registrados": guardados}
 
@@ -682,7 +746,7 @@ def _encargados_detalle(db: DbSession, op: Oportunidad, org: Organizacion | None
 def listar_encargados(oportunidad_id: int, db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
     """Encargados con nombre y correo; `miembro` indica si pertenecen a la organización o son externos."""
     op = get_oportunidad_or_404(db, oportunidad_id)
-    return _encargados_detalle(db, op, ensure_can_view(db, op, user))
+    return _encargados_detalle(db, op, ensure_can_view_member(db, op, user))
 
 
 @router.put("/{oportunidad_id}/encargados")
@@ -815,7 +879,7 @@ def correo_masivo(
     oportunidad_id: int, body: CorreoMasivoBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
 ) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
-    org = ensure_can_manage(db, op, user)
+    org = ensure_can_manage(db, op, user, incluir_admin=False)
     if not mailer.is_configured():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "El correo saliente no está configurado en el servidor")
     stmt = (

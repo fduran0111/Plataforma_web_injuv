@@ -99,7 +99,11 @@ export function TarjetaPostulacion({
 
             <div className="mt-5 grid gap-4 border-t border-border pt-5 sm:grid-cols-3">
               <AsistenciaText label="Capacitación" value={p.asistencia_capacitacion} />
-              <AsistenciaText label="Actividad" value={p.asistencia_actividad} />
+              <InfoRow label="Asistencia">
+                <span className="text-fg">
+                  {p.dias_con_lista ? `Días asistidos: ${p.dias_asistidos ?? 0} de ${p.dias_con_lista}` : "Sin listas de asistencia"}
+                </span>
+              </InfoRow>
               <InfoRow label="Horas registradas">
                 <span className="flex items-center gap-1.5">
                   <CalendarDays className="h-4 w-4 text-fg-muted" /> {p.horas_voluntariado} h

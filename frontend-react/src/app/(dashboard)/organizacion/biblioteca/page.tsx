@@ -10,6 +10,7 @@ import { useToast } from "@/providers/ToastProvider";
 
 export default function BibliotecaOrgPage() {
   const {data, error, loading, reload} = useApi<Documento[]>("/organizaciones/mia/biblioteca");
+  const tematicas = useApi<{id: number; nombre: string}[]>("/biblioteca/tematicas");
   const [busy, setBusy] = useState(false);
   const [mensaje, setMensaje] = useState("");
   const toast = useToast();
@@ -40,6 +41,14 @@ export default function BibliotecaOrgPage() {
           <form onSubmit={enviar} className="space-y-4">
             <Field label="Título" required>{id => <Input id={id} name="nombre_archivo" minLength={2} maxLength={255} required />}</Field>
             <Field label="Descripción">{id => <Textarea id={id} name="descripcion" maxLength={500} />}</Field>
+            <Field label="Temática">
+              {id => (
+                <select id={id} name="tematica_id" className="w-full rounded-xl border border-border bg-papel px-4 py-2.5 text-sm text-fg">
+                  <option value="">Sin temática</option>
+                  {(tematicas.data ?? []).map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+                </select>
+              )}
+            </Field>
             <Field label="Documento" required hint="PDF o documento de oficina, hasta 25 MB.">{id => <input id={id} name="archivo" type="file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.odt,.ods,.odp" className="block w-full text-sm" />}</Field>
             {mensaje && <Alert>{mensaje}</Alert>}
             <Button type="submit" loading={busy}>Enviar a revisión</Button>

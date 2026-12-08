@@ -30,6 +30,7 @@ class Usuario(Base):
     sexo: Mapped[str | None] = mapped_column(String(100))
     fecha_nacimiento: Mapped[date | None] = mapped_column(Date)
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime)
     rol: Mapped[str | None] = mapped_column(String(100))
     hora_voluntariado: Mapped[int | None] = mapped_column(Integer)
     certificado_voluntariado: Mapped[Any] = mapped_column(JSONB)
@@ -40,7 +41,6 @@ class Usuario(Base):
     habilidades: Mapped[Any] = mapped_column(JSONB)
     created_at: Mapped[datetime | None] = mapped_column(DateTime)
     foto_perfil: Mapped[str | None] = mapped_column(String(255))
-    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime)
 
 
 class Organizacion(Base):

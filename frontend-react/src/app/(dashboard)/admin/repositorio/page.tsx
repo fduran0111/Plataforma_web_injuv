@@ -125,7 +125,7 @@ export default function AdminRepositorioPage() {
         body.append("oportunidad_id", actividad);
       }
       await apiFetch(`/admin/repositorio/${form.seccion}`, { method: "POST", body });
-      toast(form.seccion === "biblioteca" ? "Documento en revisión" : "Material publicado para los seleccionados");
+      toast("Documento publicado");
       setUploadOpen(false);
       setForm({ ...form, nombre_archivo: "", descripcion: "", autor: "" });
       if (fileRef.current) fileRef.current.value = "";
@@ -217,6 +217,11 @@ export default function AdminRepositorioPage() {
         : <Select aria-label="Estado" placeholder="Todos los estados" value={filtro} onChange={e => setFiltro(e.target.value)}
             options={Object.entries(ESTADO_DOC_LABEL).map(([value,label]) => ({value,label}))} />}
       </div>
+      {tab === "academia" && (
+        <p className="px-4 pt-3 text-sm text-fg-muted sm:px-6">
+          Solo lectura: cada organización administra el material de sus voluntariados.
+        </p>
+      )}
       {data && !docs.length && <EmptyState icon={FileText} title="Sin documentos" />}
       {!!docs.length && (
       <ul className="divide-y divide-tinta/[0.07]">

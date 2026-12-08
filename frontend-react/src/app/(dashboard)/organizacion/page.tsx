@@ -1,18 +1,44 @@
 "use client";
 
-import { ExternalLink, HeartHandshake, Mail, MessageSquareQuote, Star, Users } from "lucide-react";
-import { Card, LinkButton, PageHeader, Spinner, StatCard } from "@/components/ui";
+import { ChevronDown, Download, ExternalLink, HeartHandshake, Mail, MessageSquareQuote, Star, Users } from "lucide-react";
+import { useState } from "react";
+import { Button, Card, LinkButton, PageHeader, Spinner, StatCard } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
+import { downloadFile } from "@/lib/api";
+import { MESES } from "@/lib/constants";
 import { formatNumber } from "@/lib/format";
 import { esAdminOrganizacion } from "@/lib/permisos";
 import type { Oportunidad, Organizacion } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
+import { useToast } from "@/providers/ToastProvider";
 
 export default function OrganizacionResumenPage() {
   const org = useApi<Organizacion>("/organizaciones/mia");
   const ops = useApi<Oportunidad[]>("/oportunidades/mias");
   const { user } = useAuth();
   const esAdminOrg = esAdminOrganizacion(user);
+  const toast = useToast();
+  const [descargando, setDescargando] = useState(false);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  const hoy = new Date();
+  const meses = Array.from({ length: 12 }, (_, i) => {
+    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+    const nombre = MESES[d.getMonth()];
+    return { value: `${d.getFullYear()}-${d.getMonth() + 1}`, label: `${nombre.charAt(0).toUpperCase()}${nombre.slice(1)} ${d.getFullYear()}` };
+  });
+
+  async function descargarImpacto(periodo: string) {
+    setMenuAbierto(false);
+    setDescargando(true);
+    const [anio, mes] = periodo.split("-");
+    try {
+      await downloadFile(`/organizaciones/mia/reporte-impacto${periodo ? `?anio=${anio}&mes=${mes}` : ""}`, "reporte_impacto.xlsx");
+    } catch {
+      toast("No se pudo descargar el reporte. Inténtalo de nuevo.", "error");
+    } finally {
+      setDescargando(false);
+    }
+  }
 
   if (org.loading && !org.data) return <Spinner label="Cargando tu organización…" />;
   const o = org.data;
@@ -30,6 +56,48 @@ export default function OrganizacionResumenPage() {
               <LinkButton href={`/organizaciones/${o.id}`} variant="outline" size="sm">
                 <ExternalLink className="h-4 w-4" /> Ver perfil público
               </LinkButton>
+            )}
+            {esAdminOrg && (
+              <div className="relative">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  loading={descargando}
+                  onClick={() => setMenuAbierto((v) => !v)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuAbierto}
+                >
+                  <Download aria-hidden className="h-4 w-4" /> Reporte de impacto <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+                </Button>
+                {menuAbierto && (
+                  <>
+                    <button
+                      type="button"
+                      aria-hidden
+                      tabIndex={-1}
+                      className="fixed inset-0 z-40 cursor-default"
+                      onClick={() => setMenuAbierto(false)}
+                    />
+                    <div
+                      role="menu"
+                      aria-label="Período del reporte"
+                      className="absolute right-0 z-50 mt-1.5 max-h-72 w-48 overflow-y-auto rounded-xl border border-tinta/10 bg-surface p-1 shadow-lg"
+                    >
+                      {[{ value: "", label: "Todo el historial" }, ...meses].map((m) => (
+                        <button
+                          key={m.value || "todo"}
+                          type="button"
+                          role="menuitem"
+                          className="w-full rounded-lg px-3 py-2 text-left text-sm text-fg-secondary transition-colors hover:bg-tinta/[0.05] hover:text-fg"
+                          onClick={() => descargarImpacto(m.value)}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </div>
             )}
             {esAdminOrg && (
               <LinkButton href="/organizacion/oportunidades?nueva=1" size="sm">

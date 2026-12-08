@@ -8,7 +8,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy import func, select
 
-from injuv.api.deps import AdminUser, CurrentUser, DbSession, OptionalUser, OwnOrganization, es_admin_organizacion
+from injuv.api.deps import AdminUser, CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion
 from injuv.db.models import AcademiaDocumento, BibliotecaDocumento, BibliotecaTematica, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.rbac import is_admin
 from injuv.services import files, mailer, notificaciones, serializers
@@ -161,11 +161,7 @@ async def admin_subir(
     if seccion == "academia":
         # El material de Academia lo publica la organización del voluntariado; INJUV solo lo lista.
         raise HTTPException(status.HTTP_403_FORBIDDEN, "El equipo INJUV no puede subir material a la Academia")
-    op = db.get(Oportunidad, oportunidad_id) if seccion == "academia" and oportunidad_id else None
-    if seccion == "academia" and not op:
-        raise HTTPException(400, "Elige un voluntariado existente")
-    if seccion == "academia" and not descripcion.strip():
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "La descripción es obligatoria en Academia")
+    op = None
     cat = _categoria(categoria, False) if op else None
     allowed = files.DOC_EXTS | files.VIDEO_EXTS if seccion == "academia" else files.DOC_EXTS
     max_mb = ACADEMIA_MB if seccion == "academia" else BIBLIOTECA_MB
@@ -182,7 +178,7 @@ async def admin_subir(
         updated_at=datetime.now(),
     )
     if seccion == "biblioteca":
-        doc: BibliotecaDocumento | AcademiaDocumento = BibliotecaDocumento(estado="pendiente", tematica_id=tematica_id, **common)
+        doc: BibliotecaDocumento | AcademiaDocumento = BibliotecaDocumento(estado="aprobado", tematica_id=tematica_id, **common)
     else:
         doc = AcademiaDocumento(oportunidad_id=op.id, organizacion_id=op.organizacion_id, estado="aprobado", categoria=cat, **common)
     db.add(doc)
@@ -207,6 +203,7 @@ def admin_estado(
     doc_id: int, db: DbSession, background: BackgroundTasks, _: AdminUser,
     estado: Literal["pendiente", "aprobado", "rechazado"] = Form(...),
     motivo_rechazo: str = Form("", max_length=500),
+    tematica_id: int | None = Form(None),
 ) -> dict[str, Any]:
     doc = db.get(BibliotecaDocumento, doc_id)
     if not doc:
@@ -216,6 +213,8 @@ def admin_estado(
         raise HTTPException(422, "Indica el motivo del rechazo")
     doc.motivo_rechazo = motivo if estado == "rechazado" else None
     doc.estado = estado
+    if tematica_id is not None:
+        doc.tematica_id = tematica_id or None
     if estado in ("aprobado", "rechazado") and doc.organizacion_id:
         org = db.get(Organizacion, doc.organizacion_id)
         admin_ids = set(db.scalars(
@@ -251,11 +250,14 @@ def actividades_propias(db: DbSession, org: OwnOrganization) -> list[dict[str, A
 
 
 @router.get("/organizaciones/mia/academia")
-def org_listar(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
+def org_listar(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
     docs = db.scalars(
         select(AcademiaDocumento).where(AcademiaDocumento.organizacion_id == org.id).order_by(AcademiaDocumento.created_at.desc())
     )
-    return [serializers.documento(d, "academia") for d in docs]
+    if es_admin_organizacion(user, org):
+        return [serializers.documento(d, "academia") for d in docs]
+    tutorias = {d.oportunidad_id for d in db.scalars(select(Oportunidad).where(Oportunidad.organizacion_id == org.id)) if user.id in (d.encargados_ids or [])}
+    return [serializers.documento(d, "academia") for d in docs if d.oportunidad_id in tutorias]
 
 
 def _org_doc(db: DbSession, org: Organizacion, doc_id: int) -> AcademiaDocumento:
@@ -268,7 +270,8 @@ def _org_doc(db: DbSession, org: Organizacion, doc_id: int) -> AcademiaDocumento
 @router.post("/organizaciones/mia/academia", status_code=status.HTTP_201_CREATED)
 async def org_subir(
     db: DbSession,
-    org: OwnOrganization,
+    org: MemberOrganization,
+    user: CurrentUser,
     archivo: UploadFile = File(...),
     nombre_archivo: str = Form(..., min_length=2, max_length=255),
     descripcion: str = Form(..., min_length=5, max_length=500),
@@ -277,7 +280,9 @@ async def org_subir(
     fecha_creacion: date | None = Form(None),
 ) -> dict[str, Any]:
     cat = _categoria(categoria, True)
-    _actividad_propia(db, org, oportunidad_id)
+    op = _actividad_propia(db, org, oportunidad_id)
+    if not es_admin_organizacion(user, org) and user.id not in (op.encargados_ids or []):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores de ese voluntariado pueden subir material")
     name, mime, size = await files.save_upload(
         archivo, FOLDERS["academia"], "academia", files.DOC_EXTS | files.VIDEO_EXTS, ACADEMIA_MB
     )
@@ -337,10 +342,11 @@ def org_eliminar(doc_id: int, db: DbSession, org: OwnOrganization) -> None:
     db.commit()
 
 
-def _actividad_propia(db: DbSession, org: Organizacion, oportunidad_id: int) -> None:
+def _actividad_propia(db: DbSession, org: Organizacion, oportunidad_id: int) -> Oportunidad:
     op = db.get(Oportunidad, oportunidad_id)
     if not op or op.organizacion_id != org.id:
         raise HTTPException(404, "Voluntariado no encontrado en tu organización")
+    return op
 
 
 @router.get("/organizaciones/mia/biblioteca")
@@ -354,9 +360,11 @@ def mis_aportes(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
 @router.post("/organizaciones/mia/biblioteca", status_code=201)
 async def proponer_documento(db: DbSession, org: OwnOrganization, archivo: UploadFile = File(...),
                              nombre_archivo: str = Form(..., min_length=2, max_length=255),
-                             descripcion: str = Form("", max_length=500)) -> dict[str, Any]:
+                             descripcion: str = Form("", max_length=500),
+                             tematica_id: int | None = Form(None)) -> dict[str, Any]:
     name, mime, size = await files.save_upload(archivo, FOLDERS["biblioteca"], "biblioteca", files.DOC_EXTS, BIBLIOTECA_MB)
     doc = BibliotecaDocumento(organizacion_id=org.id, autor=org.nombre, estado="pendiente",
+                              tematica_id=tematica_id,
                               nombre_archivo=nombre_archivo.strip(), descripcion=descripcion.strip(),
                               archivo_filename=name, archivo_mime=mime, archivo_tamano_bytes=size)
     db.add(doc)

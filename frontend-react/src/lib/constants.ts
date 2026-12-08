@@ -95,3 +95,9 @@ export const MOTIVOS_REPORTE_RESENA = {
   spam: "Spam o publicidad",
   otro: "Otro motivo",
 } as const;
+
+/** Nombres de los meses en minúscula, como se escriben dentro de una frase ("diciembre de 2026"). */
+export const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+] as const;

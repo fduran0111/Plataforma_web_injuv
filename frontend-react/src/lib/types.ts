@@ -100,6 +100,9 @@ export type PostulacionBase = {
   motivo_no_seleccion_otro: string;
   asistencia_capacitacion: Asistencia;
   asistencia_actividad: Asistencia;
+  /** Solo lectura: días con asistencia registrada dentro del período (lo toma la app). */
+  dias_asistidos?: number;
+  dias_con_lista?: number;
   horas_voluntariado: number;
   tiene_certificado: boolean;
   /** Respuestas a las preguntas de la convocatoria: { idPregunta: respuesta }. */
@@ -272,7 +275,14 @@ export type Serie = { label: string; cantidad: number }[];
 export type EstadisticasAdmin = {
   resumen: Record<string, number>;
   anio: number;
-  usuarios_por_mes: Serie;
+  /** El año actual más los años que tienen registros, de más nuevo a más antiguo. */
+  anios: number[];
+  /** Mes pedido (1-12). Con mes, las tres series `*_por_mes` traen un valor por día. */
+  mes: number | null;
+  /** Filtros aplicados a todo salvo `resumen` (nombre de la región y de la organización). */
+  filtros: { region: string | null; organizacion: string | null };
+  /** `null` al filtrar por organización: los usuarios no pertenecen a una. */
+  usuarios_por_mes: Serie | null;
   oportunidades_por_mes: Serie;
   postulaciones_por_mes: Serie;
   oportunidades_por_area: Serie;
@@ -301,6 +311,7 @@ export type ResenaAdmin = PostulacionBase & {
   organizacion_id: number | null;
   organizacion_nombre: string;
   usuario_nombre: string;
+  usuario_email: string;
   reportes: { id: number; motivo: string; detalle: string | null; reportado_por_nombre: string; created_at: string }[];
 };
 
