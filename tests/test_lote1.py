@@ -199,6 +199,23 @@ class Lote1Test(TestCase):
         p.horas_voluntariado = 12
         self.assertEqual(certificado_service._detalle_certificado(p, op, None, u, None)["horas"], 12)
 
+    def test_pasar_lista_solo_en_el_periodo_y_nunca_en_futuro(self):
+        # M17: op 3 corre de hoy-10 a hoy-1. Solo el staff que gestiona escribe (tutor = usuario 2).
+        p = self._postulacion(3, 3, "Seleccionado", "Confirmado")
+        hoy = date.today()
+        url = "/oportunidades/3/asistencias"
+        regs = {"registros": [{"postulacion_id": p.id, "presente": True}]}
+        r = self.client.put(url, json={"fecha": (hoy + timedelta(days=1)).isoformat(), **regs}, headers=self.auth[2])
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.json()["detail"], "No puedes pasar lista de un día futuro")
+        for fuera in (hoy - timedelta(days=11), hoy):
+            r = self.client.put(url, json={"fecha": fuera.isoformat(), **regs}, headers=self.auth[2])
+            self.assertEqual(r.status_code, 400, fuera)
+            self.assertEqual(r.json()["detail"], "La fecha está fuera del período del voluntariado")
+        r = self.client.put(url, json={"fecha": (hoy - timedelta(days=2)).isoformat(), **regs}, headers=self.auth[2])
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["registrados"], 1)
+
     def test_horas_totales_solo_cuentan_seleccionados_sin_rechazo(self):
         p1 = self._postulacion(3, 1, "Seleccionado", "Confirmado", horas_voluntariado=10)
         self._postulacion(3, 2, "Seleccionado", "No confirmado", horas_voluntariado=5)
@@ -207,3 +224,24 @@ class Lote1Test(TestCase):
                               json={"horas_voluntariado": 10}, headers=self.auth[1])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.db.get(Usuario, 3).hora_voluntariado, 10)
+
+    def test_eliminar_voluntariado_con_certificados_u_horas_da_409(self):
+        # M8: con certificado emitido o seleccionado con horas no se borra nada.
+        for op_id, kw in ((1, {"tiene_certificado": True}), (2, {"estado": "Seleccionado", "horas_voluntariado": 4})):
+            estado = kw.pop("estado", "Pendiente de revisión")
+            p = self._postulacion(3, op_id, estado, "Confirmado", **kw)
+            r = self.client.delete(f"/oportunidades/{op_id}", headers=self.auth[1])
+            self.assertEqual(r.status_code, 409, op_id)
+            self.assertEqual(
+                r.json()["detail"], "Este voluntariado ya tiene participantes certificados; ciérralo en lugar de eliminarlo"
+            )
+            self.assertIsNotNone(self.db.get(Postulacion, p.id))
+            self.assertIsNotNone(self.db.get(Oportunidad, op_id))
+            self.db.delete(p)
+            self.db.commit()
+        # Sin esos datos el borrado completo sigue igual.
+        p = self._postulacion(4, 2, "Pendiente de revisión", "Pendiente")
+        r = self.client.delete("/oportunidades/2", headers=self.auth[1])
+        self.assertEqual(r.status_code, 204)
+        self.assertIsNone(self.db.get(Postulacion, p.id))
+        self.assertIsNone(self.db.get(Oportunidad, 2))

@@ -109,21 +109,24 @@ export default function OportunidadDetailPage() {
   }
 
   function renderAction() {
-    if (op!.mi_postulacion)
+    if (op!.mi_postulacion) {
+      const mp = op!.mi_postulacion;
+      const retirada = mp.estado === "Declinada por usuario" || (mp.estado === "Seleccionado" && mp.estado_confirmacion === "No confirmado");
       return (
         <div className="space-y-3">
-          <Alert tone="green" className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" /> Ya postulaste a este voluntariado
+          <Alert tone={retirada ? "amber" : "green"} className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4" /> {retirada ? "Te retiraste de este voluntariado. Retirarse es definitivo." : "Ya postulaste a este voluntariado"}
           </Alert>
           <div className="flex items-center justify-between text-sm">
             <span className="text-fg-muted">Estado</span>
             <Badge tone={ESTADO_POSTULACION_TONE[op!.mi_postulacion.estado] ?? "neutral"}>{op!.mi_postulacion.estado}</Badge>
           </div>
           <LinkButton href="/perfil/voluntariados" variant="outline" className="w-full">
-            Ver mis postulaciones
+            Ver mis voluntariados
           </LinkButton>
         </div>
       );
+    }
     if (!abierta) return <Alert tone="amber">Este voluntariado ya no recibe postulaciones.</Alert>;
     if (!user)
       return (
@@ -261,7 +264,7 @@ export default function OportunidadDetailPage() {
             )}
           </Card>
 
-          {(responsable || op.responsable_email) && (
+          {(responsable || op.responsable_email || op.responsable_email_institucional) && (
             <Card className="p-6">
               <h2 className="text-h3 text-fg">Contacto</h2>
               <div className="mt-4 space-y-3 text-sm text-fg-secondary">

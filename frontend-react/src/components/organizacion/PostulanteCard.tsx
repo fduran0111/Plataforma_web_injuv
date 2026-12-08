@@ -99,19 +99,38 @@ export default function PostulanteCard({
     run(() => apiFetch(`/postulaciones/${p.id}/asistencia`, { method: "PATCH", body: { horas_voluntariado: value } }), "Horas registradas");
   };
 
-  const cambiarEstado = () =>
-    run(
-      () =>
-        apiFetch(`/postulaciones/${p.id}/estado`, {
+  // B1: el aviso por correo se anuncia solo si el backend confirma el envío.
+  const cambiarEstado = (estado: string, extra: Record<string, unknown> = {}) => {
+    let enviado: boolean | undefined;
+    return run(
+      async () => {
+        const res = await apiFetch<Postulante & { correo_enviado?: boolean }>(`/postulaciones/${p.id}/estado`, {
           method: "PATCH",
-          body: {
-            estado: estadoModal,
-            motivo_no_seleccion: estadoModal === "No seleccionado" ? motivo : null,
-            motivo_no_seleccion_otro: estadoModal === "No seleccionado" && motivo === "Otro" ? motivoOtro : null,
-          },
-        }),
-      "Estado actualizado",
-    ).then((ok) => ok && setEstadoModal(null));
+          body: { estado, ...extra },
+        });
+        enviado = res.correo_enviado;
+        return res;
+      },
+    ).then((ok) => {
+      if (!ok) return false;
+      toast(
+        enviado === true
+          ? "Estado actualizado — se notificó por correo"
+          : enviado === false
+            ? "Estado actualizado — el aviso por correo no pudo enviarse"
+            : "Estado actualizado",
+        enviado === false ? "error" : undefined,
+      );
+      return true;
+    });
+  };
+
+  const confirmarEstado = () =>
+    estadoModal &&
+    cambiarEstado(estadoModal, {
+      motivo_no_seleccion: estadoModal === "No seleccionado" ? motivo : null,
+      motivo_no_seleccion_otro: estadoModal === "No seleccionado" && motivo === "Otro" ? motivoOtro : null,
+    }).then((ok) => ok && setEstadoModal(null));
 
   const cerrarCertificado = () => {
     setCertOpen(false);
@@ -336,8 +355,7 @@ export default function PostulanteCard({
           onChange={(e) => {
             const value = e.target.value;
             if (value === "No seleccionado") setEstadoModal(value);
-            else
-              run(() => apiFetch(`/postulaciones/${p.id}/estado`, { method: "PATCH", body: { estado: value } }), "Estado actualizado — se notificó por correo");
+            else cambiarEstado(value);
           }}
           options={ESTADOS_POSTULACION as unknown as string[]}
           className="h-9 text-xs"
@@ -475,7 +493,7 @@ export default function PostulanteCard({
             <Button variant="outline" onClick={() => setEstadoModal(null)}>
               Cancelar
             </Button>
-            <Button variant="danger" loading={busy} disabled={motivo === "Otro" && motivoOtro.trim().length < 3} onClick={cambiarEstado}>
+            <Button variant="danger" loading={busy} disabled={motivo === "Otro" && motivoOtro.trim().length < 3} onClick={confirmarEstado}>
               Confirmar y notificar
             </Button>
           </>

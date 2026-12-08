@@ -4,6 +4,7 @@ import { Armchair, ArrowLeft, CalendarDays, Mail, MapPin, Send, Target, Users } 
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import AsistenciaPanel from "@/components/organizacion/AsistenciaPanel";
 import PostulanteCard from "@/components/organizacion/PostulanteCard";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Select, Spinner, Tabs, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -21,6 +22,7 @@ export default function PostulantesPage() {
   const { user } = useAuth();
   const op = useApi<Oportunidad>(`/oportunidades/${id}`);
   const postulantes = useApi<Postulante[]>(`/oportunidades/${id}/postulaciones`);
+  const [tab, setTab] = useState<"postulantes" | "asistencia">("postulantes");
   const [estadoFiltro, setEstadoFiltro] = useState("todos");
   // Filtro por respuesta a una pregunta de la convocatoria: {idPregunta: valor elegido}
   const [filtroPregunta, setFiltroPregunta] = useState<Record<string, string>>({});
@@ -43,11 +45,11 @@ export default function PostulantesPage() {
     e.preventDefault();
     setSending(true);
     try {
-      const res = await apiFetch<{ enviados: number; total: number }>(`/oportunidades/${id}/correo-masivo`, {
+      const res = await apiFetch<{ total: number }>(`/oportunidades/${id}/correo-masivo`, {
         method: "POST",
         body: { asunto, mensaje, filtro_estado: destinatarios },
       });
-      toast(`Correo enviado a ${res.enviados} de ${res.total} postulantes`);
+      toast(`Enviando correo a ${res.total} postulantes`);
       setCorreoOpen(false);
       setAsunto("");
       setMensaje("");
@@ -65,6 +67,7 @@ export default function PostulantesPage() {
   const gestiona = puedeGestionarOportunidad(user, o);
   const soloLectura = !puedeTutorear(user, o);
   const modo = gestiona ? "gestion" : soloLectura ? "lectura" : "tutor";
+  const seleccionados = voluntarios.filter((p) => p.estado === "Seleccionado" && p.estado_confirmacion !== "No confirmado");
 
   return (
     <>
@@ -130,6 +133,25 @@ export default function PostulantesPage() {
 
       <div className="mt-6">
         <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "postulantes", label: "Postulantes", count: voluntarios.length },
+            { value: "asistencia", label: "Asistencia", count: seleccionados.length },
+          ]}
+        />
+      </div>
+
+      {tab === "asistencia" && (
+        <div className="mt-6">
+          <AsistenciaPanel o={o} seleccionados={seleccionados} escribe={puedeTutorear(user, o)} />
+        </div>
+      )}
+
+      {tab === "postulantes" && (
+        <>
+      <div className="mt-4">
+        <Tabs
           value={estadoFiltro}
           onChange={setEstadoFiltro}
           tabs={[
@@ -171,6 +193,8 @@ export default function PostulantesPage() {
           lista.map((p) => <PostulanteCard key={p.id} p={p} oportunidadTitulo={o.titulo} preguntas={o.preguntas} modo={modo} onChanged={(next) => postulantes.setData((prev) => (prev ?? []).map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />)
         )}
       </div>
+        </>
+      )}
 
       <Modal
         open={correoOpen}

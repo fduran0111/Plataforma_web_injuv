@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
 from calendar import monthrange
 from datetime import datetime
@@ -69,7 +70,6 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
         "noticias": count(Noticia, Noticia.estado == "activa"),
         "documentos_biblioteca": count(BibliotecaDocumento),
         "documentos_academia": count(AcademiaDocumento),
-        "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "solicitudes_pendientes": count(SolicitudOrganizacion, SolicitudOrganizacion.estado == "pendiente"),
     }
@@ -231,19 +231,20 @@ def usuarios(
 
 @router.get("/usuarios/exportar")
 def exportar_usuarios(db: DbSession, _: AdminUser) -> StreamingResponse:
+    def celda(v: object) -> object:
+        # B4: las celdas que empiezan con =, +, - o @ se escapan para que Excel no
+        # las interprete como fórmulas (inyección de fórmulas al exportar).
+        return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["ID", "Nombre", "Apellido", "Email", "RUT", "Rol", "Teléfono", "Región", "Comuna", "Horas", "Registro"])
-    def celda(v) -> str:
-        s = str(v)
-        return "'" + s if s[:1] in ("=", "+", "-", "@") else s
-
     for u in db.scalars(select(Usuario).order_by(Usuario.id)):
-        writer.writerow([
-            u.id, celda(u.nombre), celda(u.apellido), celda(u.email), celda(u.rut), u.rol or "user",
-            celda(u.telefono), celda(u.region), celda(u.comuna), u.hora_voluntariado or 0,
+        writer.writerow([celda(v) for v in [
+            u.id, u.nombre or "", u.apellido or "", u.email or "", u.rut or "", u.rol or "user",
+            u.telefono or "", u.region or "", u.comuna or "", u.hora_voluntariado or 0,
             u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
-        ])
+        ]])
     content = "\ufeff" + buffer.getvalue()
     return StreamingResponse(
         iter([content]),
@@ -407,32 +408,25 @@ def revisar_solicitud(
     s.comentario_revision = body.comentario
     s.revisado_por_admin_id = admin.id
     s.reviewed_at = datetime.now()
+    # M14: el solicitante se entera por notificación in-app y por correo (con el comentario).
     aprobada = body.estado == "aprobada"
-    notificaciones.notificar(
-        db,
-        solicitante.id,
-        "solicitud_organizacion",
-        "Tu organización fue aprobada" if aprobada else "Tu solicitud de organización fue rechazada",
-        (
-            f"«{s.nombre}» ya puede publicar voluntariados en la plataforma."
-            if aprobada
-            else f"«{s.nombre}» no fue aprobada. {body.comentario or ''}".strip()
-        ),
-        "/organizacion" if aprobada else "/perfil",
-    )
+    comentario = (body.comentario or "").strip()
+    titulo = "Solicitud de organización aprobada" if aprobada else "Solicitud de organización rechazada"
+    texto = f"Tu solicitud para «{s.nombre}» fue {body.estado}." + (f" Comentario del equipo: {comentario}" if comentario else "")
+    notificaciones.notificar(db, solicitante.id, "solicitud_organizacion", titulo, texto, "/perfil")
+    db.commit()
     background.add_task(
         mailer.send_email,
         solicitante.email,
-        f"Solicitud de organización {'aprobada' if aprobada else 'rechazada'} - INJUV",
-        "Resultado de tu solicitud",
-        (
-            f"<p>La organización <strong>{s.nombre}</strong> fue aprobada y ya puede publicar voluntariados.</p>"
-            if aprobada
-            else f"<p>Tu solicitud para <strong>{s.nombre}</strong> no fue aprobada.</p>"
-            + (f"<p>Comentario del equipo: {body.comentario}</p>" if body.comentario else "")
-        ),
+        titulo,
+        titulo,
+        f"<p>Hola <strong>{html.escape(solicitante.nombre or '')}</strong>,</p>"
+        f"<p>Tu solicitud para registrar <strong>«{html.escape(s.nombre)}»</strong> en la plataforma fue "
+        f"<strong>{body.estado}</strong>.</p>"
+        + (f"<p><strong>Comentario del equipo:</strong> {html.escape(comentario)}</p>" if comentario else "")
+        + ("<p>Ya puedes ingresar y publicar tus voluntariados.</p>" if aprobada else ""),
+        "#1a7f4b" if aprobada else "#c0392b",
     )
-    db.commit()
     return serializers.solicitud(s, solicitante, admin)
 
 

@@ -184,7 +184,7 @@ def fijar_mensaje(
     op = get_oportunidad_or_404(db, oportunidad_id)
     org, staff = _acceso(db, op, user)
     if not staff:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores pueden fijar mensajes")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el equipo del voluntariado puede fijar mensajes")
     m = db.scalar(
         select(ForoMensaje).where(ForoMensaje.id == mensaje_id, ForoMensaje.oportunidad_id == op.id)
     )

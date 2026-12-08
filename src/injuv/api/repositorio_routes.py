@@ -109,15 +109,12 @@ def descargar(seccion: Seccion, doc_id: int, db: DbSession, user: OptionalUser) 
     if not doc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")
     if isinstance(doc, AcademiaDocumento) or doc.estado != "aprobado":
+        op = db.get(Oportunidad, doc.oportunidad_id) if isinstance(doc, AcademiaDocumento) and doc.oportunidad_id else None
         gestor = user and (
             is_admin(user.rol)
             or (doc.organizacion_id and es_admin_organizacion(user, db.get(Organizacion, doc.organizacion_id)))
-            or (
-                isinstance(doc, AcademiaDocumento)
-                and doc.oportunidad_id
-                and user.organizacion_afiliada == doc.organizacion_id
-                and user.id in ((db.get(Oportunidad, doc.oportunidad_id) or Oportunidad()).encargados_ids or [])
-            )
+            # Los tutores del voluntariado descargan el material de su propio voluntariado.
+            or (op and user.organizacion_afiliada == op.organizacion_id and user.id in (op.encargados_ids or []))
         )
         if not gestor and not (
             user and isinstance(doc, AcademiaDocumento) and doc.oportunidad_id
@@ -162,9 +159,8 @@ async def admin_subir(
     oportunidad_id: int | None = Form(None),
 ) -> dict[str, Any]:
     if seccion == "academia":
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "La Academia la administra cada organización; INJUV solo la revisa"
-        )
+        # El material de Academia lo publica la organización del voluntariado; INJUV solo lo lista.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "El equipo INJUV no puede subir material a la Academia")
     op = None
     cat = _categoria(categoria, False) if op else None
     allowed = files.DOC_EXTS | files.VIDEO_EXTS if seccion == "academia" else files.DOC_EXTS
@@ -193,9 +189,7 @@ async def admin_subir(
 @router.delete("/admin/repositorio/{seccion}/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
 def admin_eliminar(seccion: Seccion, doc_id: int, db: DbSession, _: AdminUser) -> None:
     if seccion == "academia":
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN, "La Academia la administra cada organización; INJUV solo la revisa"
-        )
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "El equipo INJUV no puede borrar material de la Academia")
     doc = db.get(BibliotecaDocumento if seccion == "biblioteca" else AcademiaDocumento, doc_id)
     if not doc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Documento no encontrado")

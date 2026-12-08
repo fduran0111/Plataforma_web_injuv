@@ -178,3 +178,25 @@ class Lote4Test(TestCase):
         r = self.client.put("/usuarios/me", json={**base, "email": "  OTRO@V.CL  "}, headers=self.auth[2])
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.db.get(Usuario, 2).email, "otro@v.cl")
+
+    # ---------- M11: sitio_web de la organización ----------
+
+    def test_sitio_web_se_normaliza_o_rechaza(self):
+        base = {"nombre": "Org"}
+        # _detalle usa @> de Postgres; se parcha como en test_lote1.
+        with patch.object(organizaciones_routes, "_detalle", return_value={}):
+            # Vacío o null se acepta.
+            for vacio in (None, ""):
+                r = self.client.put("/organizaciones/mia", json={**base, "sitio_web": vacio}, headers=self.auth[1])
+                self.assertEqual(r.status_code, 200)
+            # Sin esquema se normaliza anteponiendo https://.
+            r = self.client.put("/organizaciones/mia", json={**base, "sitio_web": "www.org.cl"}, headers=self.auth[1])
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(self.db.get(Organizacion, 1).sitio_web, "https://www.org.cl")
+            r = self.client.put("/organizaciones/mia", json={**base, "sitio_web": "http://org.cl"}, headers=self.auth[1])
+            self.assertEqual(r.status_code, 200)
+            self.assertEqual(self.db.get(Organizacion, 1).sitio_web, "http://org.cl")
+            # Esquemas no-http(s) se rechazan.
+            for mala in ("javascript:alert(1)", "data:text/html,x", "ftp://x.cl"):
+                r = self.client.put("/organizaciones/mia", json={**base, "sitio_web": mala}, headers=self.auth[1])
+                self.assertEqual(r.status_code, 422, mala)

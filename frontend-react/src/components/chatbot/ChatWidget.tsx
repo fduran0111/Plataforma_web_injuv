@@ -37,12 +37,12 @@ const FAQ: FaqEntry[] = [
   {
     keywords: ["postular", "postulación", "postulé", "respuesta", "cuánto esperar", "tiempo de espera", "cuándo responden", "días hábiles"],
     response:
-      "Cada organización revisa las postulaciones a su ritmo; en general responden entre 5 y 15 días hábiles. Te llegará un correo cuando cambie el estado y también puedes seguirlo en tu perfil, en Mis voluntariados.",
+      "Cada organización revisa las postulaciones a su ritmo; en general responden entre 5 y 15 días hábiles. Te llegará un correo cuando cambie el estado y también puedes seguirlo en tu perfil, en Mis voluntariados. El foro de anuncios del voluntariado está disponible en la app.",
   },
   {
     keywords: ["formación", "aprender", "cursos", "talleres", "academia", "capacitación", "preparación"],
     response:
-      'Desde "Mis postulaciones", abre la Academia del voluntariado en el que te seleccionaron. Allí puedes descargar las cápsulas, manuales y videos que publique la organización. Para material general, visita la Biblioteca pública.',
+      'Desde "Mis voluntariados", abre la Academia del voluntariado en el que te seleccionaron. Allí puedes descargar las cápsulas, manuales y videos que publique la organización. Para material general, visita la Biblioteca pública.',
   },
   {
     keywords: ["beneficios", "de qué me sirve", "para qué sirve", "ventajas", "qué gano", "qué obtengo"],

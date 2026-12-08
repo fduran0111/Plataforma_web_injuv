@@ -67,6 +67,27 @@ export default function AdminRepositorioPage() {
       `${d.nombre_archivo} ${d.autor} ${d.organizacion_nombre ?? ""} ${d.oportunidad_titulo ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()),
   );
   const pendientes = data?.biblioteca.filter((d) => d.estado === "pendiente") ?? [];
+  // Academia es de solo lectura para INJUV: se agrupa por voluntariado dentro de cada organización.
+  const gruposAcademia = tab === "academia"
+    ? [...docs.reduce((acc, d) => {
+        const key = `${orgId(d)}|${d.oportunidad_id ?? "sin"}`;
+        return acc.set(key, [...(acc.get(key) ?? []), d]);
+      }, new Map<string, Documento[]>())]
+    : [];
+
+  // Academia es de solo lectura para INJUV: se puede descargar, pero no borrar.
+  const accionesDoc = (d: Documento) => (
+    <>
+      <Button size="sm" variant="secondary" className="min-h-10" aria-label={`Descargar ${d.nombre_archivo}`} onClick={() => downloadFile(`/repositorio/${d.seccion}/${d.id}/descargar`, d.nombre_archivo)}>
+        <Download className="h-4 w-4" /> Descargar
+      </Button>
+      {d.seccion === "biblioteca" && (
+        <Button size="sm" variant="ghost" title="Eliminar documento" className="min-h-10 min-w-10 text-fg-muted hover:bg-brand-red/10 hover:text-brand-red" onClick={() => setDeleting(d)} aria-label={`Eliminar ${d.nombre_archivo}`}>
+          <Trash2 className="h-4 w-4" />
+        </Button>
+      )}
+    </>
+  );
 
   async function setEstado(d: Documento, estado: string) {
     setBusy(true);
@@ -136,11 +157,13 @@ export default function AdminRepositorioPage() {
       <PageHeader
         title="Repositorio"
         description="Revisa los aportes para la Biblioteca pública y gestiona los materiales de aprendizaje de cada voluntariado."
-        actions={tab === "biblioteca" ? (
-          <Button onClick={() => { setForm(f => ({ ...f, seccion: "biblioteca" })); setUploadOpen(true); }}>
-            <Upload className="h-4 w-4" /> Subir documento
-          </Button>
-        ) : null}
+        actions={
+          tab === "biblioteca" ? (
+            <Button onClick={() => { setForm(f => ({ ...f, seccion: "biblioteca" })); setUploadOpen(true); }}>
+              <Upload className="h-4 w-4" /> Subir documento
+            </Button>
+          ) : undefined
+        }
       />
       <div role="group" aria-label="Sección del repositorio" className="mb-6 grid gap-3 sm:grid-cols-2 sm:gap-4">
         {(["biblioteca", "academia"] as const).map(t => {
@@ -202,7 +225,17 @@ export default function AdminRepositorioPage() {
       {data && !docs.length && <EmptyState icon={FileText} title="Sin documentos" />}
       {!!docs.length && (
       <ul className="divide-y divide-tinta/[0.07]">
-        {docs.map((d) => (
+        {tab === "academia" && gruposAcademia.map(([key, grupo]) => (
+          <li key={key}>
+            <p className="bg-papel-strong px-4 py-2 text-xs font-semibold uppercase tracking-wide text-fg-secondary sm:px-6">
+              {grupo[0].oportunidad_titulo || "Sin voluntariado asignado"} — {grupo[0].organizacion_nombre || "INJUV"}
+            </p>
+            <ul className="divide-y divide-tinta/[0.07]">
+              {grupo.map((d) => <DocRow key={d.id} doc={d} actions={accionesDoc(d)} />)}
+            </ul>
+          </li>
+        ))}
+        {tab === "biblioteca" && docs.map((d) => (
           <DocRow
             key={d.id}
             doc={d}
@@ -221,17 +254,7 @@ export default function AdminRepositorioPage() {
                     </span>
                   </div>
                 )}
-            actions={<>
-                <Button size="sm" variant="secondary" className="min-h-10" aria-label={`Descargar ${d.nombre_archivo}`} onClick={() => downloadFile(`/repositorio/${d.seccion}/${d.id}/descargar`, d.nombre_archivo)}>
-                  <Download className="h-4 w-4" /> Descargar
-                </Button>
-                {d.seccion === "biblioteca" && (
-                  <Button size="sm" variant="ghost" title="Eliminar documento" className="min-h-10 min-w-10 text-fg-muted hover:bg-brand-red/10 hover:text-brand-red" onClick={() => setDeleting(d)} aria-label={`Eliminar ${d.nombre_archivo}`}>
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                )}
-              </>
-            }
+            actions={accionesDoc(d)}
           />
         ))}
       </ul>

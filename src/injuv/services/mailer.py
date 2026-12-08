@@ -135,9 +135,9 @@ def notify_postulacion_creada(
 
 def notify_cambio_estado(
     email: str | None, nombre: str, oportunidad: str, estado: str, motivo: str | None, de: Remitente | None = None
-) -> None:
+) -> bool:
     extra = f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>" if motivo else ""
-    send_email(
+    return send_email(
         email,
         f"Actualización de tu postulación: {estado}",
         "Actualización de tu postulación",
