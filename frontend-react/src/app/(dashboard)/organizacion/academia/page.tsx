@@ -23,6 +23,8 @@ export default function AcademiaOrgPage() {
   const { user } = useAuth();
   const esAdminOrg = esAdminOrganizacion(user);
   const actividades = useApi<Pick<Oportunidad, "id" | "titulo">[]>("/organizaciones/mia/academia/actividades");
+  const puedeSubir = esAdminOrg || (actividades.data?.length ?? 0) > 0;
+  const puedeGestionar = (d: Documento) => esAdminOrg || (actividades.data ?? []).some((o) => o.id === d.oportunidad_id);
   const { data, loading, error, reload } = useApi<Documento[]>("/organizaciones/mia/academia");
   const [form, setForm] = useState<(DocForm & { open: boolean }) | null>(null);
   const [deleting, setDeleting] = useState<Documento | null>(null);
@@ -79,7 +81,7 @@ export default function AcademiaOrgPage() {
         title="Academia de voluntariado"
         description="Prepara a tu equipo con cápsulas, manuales y videos. Cada material se muestra solo a las personas seleccionadas para ese voluntariado."
         actions={
-          esAdminOrg && (
+          puedeSubir && (
             <Button onClick={() => setForm({ ...EMPTY, open: true })}>
               <Plus className="h-4 w-4" /> Nuevo recurso
             </Button>
@@ -95,7 +97,7 @@ export default function AcademiaOrgPage() {
           title="Aún no compartes recursos"
           description="Elige un voluntariado y publica el primer material de aprendizaje para sus participantes."
           action={
-            esAdminOrg && (
+            puedeSubir && (
             <Button onClick={() => setForm({ ...EMPTY, open: true })}>
               <Plus className="h-4 w-4" /> Nuevo recurso
             </Button>
@@ -121,7 +123,7 @@ export default function AcademiaOrgPage() {
               <Button size="sm" variant="secondary" onClick={() => descargar(`/repositorio/academia/${d.id}/descargar`, d.nombre_archivo)}>
                 <Download className="h-4 w-4" /> Descargar
               </Button>
-              {esAdminOrg && (
+              {puedeGestionar(d) && (
               <>
               <Button size="sm" variant="ghost" aria-label={`Editar ${d.nombre_archivo}`} onClick={() => setForm({ id: d.id, oportunidad: String(d.oportunidad_id ?? ""), nombre_archivo: d.nombre_archivo, descripcion: d.descripcion, categoria: d.categoria ?? "guias_manuales", fecha_creacion: "", open: true })}>
                 <Pencil className="h-4 w-4" />

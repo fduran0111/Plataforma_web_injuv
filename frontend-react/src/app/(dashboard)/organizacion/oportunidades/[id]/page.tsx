@@ -127,7 +127,7 @@ export default function PostulantesPage() {
       )}
       {modo === "tutor" && (
         <Alert tone="blue" className="mt-4">
-          Eres <strong>tutor</strong> de este voluntariado: puedes registrar asistencia y horas, evaluar a tus voluntarios y escribirles por correo. Los estados de postulación y los certificados los gestiona el administrador de la organización.
+          Eres <strong>tutor</strong> de este voluntariado: estás a cargo de su gestión. Puedes cambiar los estados de postulación, registrar asistencia y horas, emitir y enviar certificados, evaluar a tus voluntarios y escribirles por correo.
         </Alert>
       )}
 

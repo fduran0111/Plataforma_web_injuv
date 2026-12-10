@@ -98,3 +98,41 @@ class RepositorioTest(TestCase):
             self.db.commit()
             self.assertEqual(len(self.client.get(lista, headers=self.auth[3]).json()), int(visible))
             self.assertEqual(self.client.get(ruta, headers=self.auth[3]).status_code, 200 if visible else 404)
+
+    def test_academia_tutores_solo_de_sus_voluntariados(self):
+        # Usuario 4: miembro y encargado de la actividad 1. Usuario 3: miembro sin tutorías.
+        self.db.get(Oportunidad, 2).organizacion_id = 1
+        self.db.get(Oportunidad, 1).encargados_ids = [4]
+        for uid in (3, 4):
+            u = self.db.get(Usuario, uid)
+            u.organizacion_afiliada, u.organizacion_rol = 1, "miembro"
+        self.db.commit()
+        data = {"nombre_archivo": "Guía", "descripcion": "Guía de campo", "categoria": "guias_manuales"}
+        def publicar(op, auth):
+            return self.client.post("/organizaciones/mia/academia", data={**data, "oportunidad_id": op},
+                                    files=self.archivo, headers=auth)
+        actividades = "/organizaciones/mia/academia/actividades"
+        self.assertEqual(self.client.get(actividades, headers=self.auth[4]).json(),
+                         [{"id": 1, "titulo": "Actividad"}])
+        self.assertEqual(self.client.get(actividades, headers=self.auth[3]).json(), [])
+        self.assertEqual(publicar(2, self.auth[4]).status_code, 403)
+        self.assertEqual(publicar(1, self.auth[3]).status_code, 403)
+        doc = publicar(1, self.auth[4]).json()
+        lista = "/academia/documentos?oportunidad_id=1"
+        self.assertEqual(len(self.client.get(lista, headers=self.auth[4]).json()), 1)
+        self.assertEqual(self.client.get("/academia/documentos?oportunidad_id=2", headers=self.auth[3]).json(), [])
+        # Edición y eliminación solo sobre material de sus tutorías
+        edicion = {"nombre_archivo": "Guía v2", "descripcion": "Versión corregida",
+                   "categoria": "guias_manuales", "oportunidad_id": 2}
+        self.assertEqual(self.client.put(f"/organizaciones/mia/academia/{doc['id']}", data=edicion,
+                                         headers=self.auth[4]).status_code, 403)
+        self.assertEqual(self.client.put(f"/organizaciones/mia/academia/{doc['id']}", data={**edicion, "oportunidad_id": 1},
+                                         headers=self.auth[4]).status_code, 200)
+        ajeno = self.client.post("/organizaciones/mia/academia", data={**data, "oportunidad_id": 2},
+                                 files=self.archivo, headers=self.auth[1]).json()
+        self.assertEqual(self.client.delete(f"/organizaciones/mia/academia/{ajeno['id']}", headers=self.auth[4]).status_code, 403)
+        # El listado de la organización filtra por tutoría: solo el material de la actividad 1.
+        lista_org = self.client.get("/organizaciones/mia/academia", headers=self.auth[4]).json()
+        self.assertEqual([d["id"] for d in lista_org], [doc["id"]])
+        self.assertEqual(self.client.get("/organizaciones/mia/academia", headers=self.auth[3]).json(), [])
+        self.assertEqual(self.client.delete(f"/organizaciones/mia/academia/{doc['id']}", headers=self.auth[4]).status_code, 204)

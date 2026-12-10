@@ -179,6 +179,16 @@ class Lote2Test(TestCase):
         assert self.client.post("/postulaciones/1/certificado/generar", headers=self.auth[9]).status_code == 403
         assert self.client.delete("/postulaciones/1/certificado", headers=self.auth[9]).status_code == 403
 
+    def test_tutor_cambia_estado_y_elimina_certificado(self):
+        r = self.client.patch("/postulaciones/1/estado", json={"estado": "En lista de espera"}, headers=self.auth[2])
+        assert r.status_code == 200, r.text
+        self.client.post("/postulaciones/1/certificado/generar", headers=self.auth[2])
+        r = self.client.delete("/postulaciones/1/certificado", headers=self.auth[2])
+        assert r.status_code == 200, r.text
+        assert r.json()["tiene_certificado"] is False
+        # El integrante que no es tutor sigue sin poder.
+        assert self.client.patch("/postulaciones/1/estado", json={"estado": "Seleccionado"}, headers=self.auth[3]).status_code == 403
+
     # 5) días asistidos / días con lista en la respuesta de postulantes.
     def test_dias_asistidos_en_postulantes(self):
         op = self.db.get(Oportunidad, 1)
