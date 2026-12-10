@@ -208,11 +208,11 @@ export default function AdminResenasPage() {
                     {(r.resena_org || r.calificacion_org != null) && (
                       <div className="mt-3 flex items-start justify-between gap-3 rounded-xl bg-papel-strong/70 px-4 py-3">
                         <div className="min-w-0">
-                          <p className="flex flex-wrap items-center gap-2 text-xs font-semibold text-fg-muted">
+                          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-fg-muted">
                             La organización sobre el voluntario
                             {r.calificacion_org != null && <Stars value={r.calificacion_org} size={12} />}
                             <Badge tone={r.resena_org_publica ? "green" : "slate"}>{r.resena_org_publica ? "Visible" : "Privada"}</Badge>
-                          </p>
+                          </div>
                           {r.resena_org && <p className="mt-1 text-sm text-fg-secondary">{r.resena_org}</p>}
                         </div>
                         <BotonBorrar onClick={() => setBorrar({ r, tipo: "organizacion" })} />

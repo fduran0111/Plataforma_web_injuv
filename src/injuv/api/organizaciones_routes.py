@@ -375,7 +375,9 @@ def eliminar_plantilla_certificado(db: DbSession, org: OwnOrganization) -> dict[
 
 
 @router.post("/solicitudes", status_code=status.HTTP_201_CREATED)
-def crear_solicitud(body: SolicitudOrganizacionBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+def crear_solicitud(
+    body: SolicitudOrganizacionBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
+) -> dict[str, Any]:
     if db.scalar(select(Organizacion.id).where(Organizacion.id_usuario_org == user.id)):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Ya administras una organización")
     pendiente = db.scalar(
@@ -413,7 +415,17 @@ def crear_solicitud(body: SolicitudOrganizacionBody, db: DbSession, user: Curren
         updated_at=now,
     )
     db.add(s)
+    # El equipo INJUV se entera en la plataforma; el solicitante recibe la confirmación por correo.
+    notificaciones.notificar_varios(
+        db,
+        db.scalars(select(Usuario.id).where(Usuario.rol == "admin")),
+        "solicitud_organizacion",
+        "Nueva solicitud de organización",
+        f"«{s.nombre}» pidió registrarse en la plataforma.",
+        "/admin/solicitudes",
+    )
     db.commit()
+    background.add_task(mailer.notify_solicitud_recibida, user.email, user.nombre or "", s.nombre)
     return serializers.solicitud(s, user, None)
 
 

@@ -20,7 +20,7 @@ from injuv.db.base import Base
 from injuv.db.models import Asistencia, Notificacion, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.jwt_tokens import create_access_token
 from injuv.services import certificado as certificado_service
-from injuv.services import files
+from injuv.services import files, mailer
 
 
 @compiles(JSONB, "sqlite")
@@ -245,3 +245,27 @@ class Lote1Test(TestCase):
         self.assertEqual(r.status_code, 204)
         self.assertIsNone(self.db.get(Postulacion, p.id))
         self.assertIsNone(self.db.get(Oportunidad, 2))
+
+    def test_admin_elimina_voluntariado_exige_motivo_y_avisa_al_admin_org(self):
+        # Cuando borra el INJUV (no el admin de la organización) el motivo es obligatorio
+        # y llega por correo y aviso en la plataforma al administrador de la organización.
+        self.db.add(Usuario(id=9, rol="admin", nombre="Admin", email="a@injuv.cl",
+                            certificado_voluntariado=[], certificado_personales=[], habilidades=[]))
+        self.db.commit()
+        auth = {"Authorization": "Bearer " + create_access_token(user_id=9, email="", role="admin")}
+        r = self.client.delete("/oportunidades/1", headers=auth)
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNotNone(self.db.get(Oportunidad, 1))
+        with patch.object(mailer, "notify_voluntariado_eliminado") as aviso:
+            r = self.client.delete("/oportunidades/1?motivo=spam", headers=auth)
+        self.assertEqual(r.status_code, 204, r.text)
+        aviso.assert_called_once_with("d@o.cl", "Dueña", "Con cupo", "spam")
+        n = self.db.scalar(select(Notificacion).where(Notificacion.usuario_id == 1))
+        self.assertIsNotNone(n)
+        self.assertIn("spam", n.texto)
+
+    def test_admin_org_elimina_sin_motivo_ni_correo(self):
+        with patch.object(mailer, "notify_voluntariado_eliminado") as aviso:
+            r = self.client.delete("/oportunidades/2", headers=self.auth[1])
+        self.assertEqual(r.status_code, 204, r.text)
+        aviso.assert_not_called()

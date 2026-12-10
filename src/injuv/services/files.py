@@ -13,6 +13,7 @@ base de datos sigue guardando solo el nombre del archivo y no cambia nada al mig
 """
 from __future__ import annotations
 
+import logging
 import mimetypes
 import os
 import secrets
@@ -28,6 +29,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 
 from injuv.config import STORAGE_DIR
+
+logger = logging.getLogger(__name__)
 
 FOTO_PERFIL_FOLDER = "perfiles_usuarios"
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -267,8 +270,14 @@ def send(folder: str, filename: str | None, download_name: str | None = None) ->
             return RedirectResponse(cdn, status_code=status.HTTP_307_TEMPORARY_REDIRECT, headers={"Cache-Control": "public, max-age=86400"})
         try:
             objeto = _cliente().get_object(Bucket=_bucket(folder), Key=_key(folder, filename))
-        except Exception:  # noqa: BLE001 — NoSuchKey u otro error de R2: se trata como "no existe"
-            raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado") from None
+        except Exception as exc:  # noqa: BLE001
+            # Solo NoSuchKey es "no existe"; un corte de red o de credenciales no debe parecer archivo borrado.
+            if getattr(exc, "response", {}).get("Error", {}).get("Code") in ("NoSuchKey", "404"):
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "Archivo no encontrado") from None
+            logger.exception("Fallo al leer %s/%s desde R2", folder, filename)
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "No se pudo obtener el archivo en este momento. Inténtalo de nuevo."
+            ) from None
         headers = {"Cache-Control": "private, no-store", "Content-Length": str(objeto["ContentLength"])}
         if download_name:
             headers["Content-Disposition"] = f"attachment; filename*=utf-8''{quote(download_name)}"
