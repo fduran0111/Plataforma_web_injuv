@@ -7,7 +7,7 @@ from io import BytesIO
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
 from injuv.db.models import Organizacion
@@ -17,8 +17,15 @@ from injuv.services.certificado import MESES, _fecha, _rut_formateado
 
 _TINTA = "0F1B2D"
 _GRIS = "5B6B82"
-_ENCABEZADO = PatternFill("solid", fgColor=_TINTA)
-_TOTAL = PatternFill("solid", fgColor="EEF2F7")
+_AZUL = "2563EB"  # Azul INJUV de los encabezados de tabla.
+_LINEA = "000000"
+_TOTAL_FONDO = "FEF3E2"  # Naranja muy suave de la fila de total.
+_ENCABEZADO = PatternFill("solid", fgColor=_AZUL)
+_TOTAL = PatternFill("solid", fgColor=_TOTAL_FONDO)
+_BLANCO = Font(bold=True, color="FFFFFF")
+_LADO = Side(style="thin", color=_LINEA)
+_BORDE = Border(top=_LADO, bottom=_LADO, left=_LADO, right=_LADO)
+_BORDE_TOTAL = _BORDE
 _NUMERO = (int, float, Decimal)
 
 
@@ -40,34 +47,64 @@ def _celda(celda, valor) -> None:
 
 
 def _tabla(ws, fila: int, columnas: list[str], filas: list[list[Any]], total: list[Any] | None = None) -> int:
-    """Escribe una tabla desde `fila` y devuelve la primera fila libre."""
+    """Escribe una tabla desde `fila` y devuelve la primera fila libre.
+
+    Encabezado azul con texto blanco, todas las celdas con borde fino sobre fondo
+    blanco y la fila de `total` destacada en naranja suave.
+    """
     for col, titulo in enumerate(columnas, 1):
         numerica = any(isinstance(f[col - 1], _NUMERO) for f in filas if col <= len(f))
         c = ws.cell(fila, col, titulo)
-        c.font = Font(bold=True, color="FFFFFF")
+        c.font = _BLANCO
         c.fill = _ENCABEZADO
+        c.border = _BORDE
         c.alignment = Alignment(horizontal="right" if numerica else "left", vertical="center")
-    ws.row_dimensions[fila].height = 20
-    for datos in filas + ([total] if total else []):
+    ws.row_dimensions[fila].height = 22
+    for datos in filas:
         fila += 1
         for col, valor in enumerate(datos, 1):
             c = ws.cell(fila, col)
             _celda(c, valor)
-            if datos is total:
-                c.font = Font(bold=True)
-                c.fill = _TOTAL
+            c.border = _BORDE
+        for col in range(len(datos) + 1, len(columnas) + 1):  # Borde también en las celdas vacías de la fila.
+            ws.cell(fila, col).border = _BORDE
+    if total:
+        fila += 1
+        for col, valor in enumerate(total, 1):
+            c = ws.cell(fila, col)
+            _celda(c, valor)
+            c.font = Font(bold=True, color=_TINTA)
+            c.fill = _TOTAL
+            c.border = _BORDE_TOTAL
+        for col in range(len(total) + 1, len(columnas) + 1):  # El relleno cubre las celdas vacías del total.
+            c = ws.cell(fila, col)
+            c.fill = _TOTAL
+            c.border = _BORDE_TOTAL
     return fila + 1
 
 
-def _titulo(ws, fila: int, texto: str, nota: str) -> int:
-    ws.cell(fila, 1, texto).font = Font(bold=True, size=14, color=_TINTA)
-    ws.cell(fila + 1, 1, nota).font = Font(color=_GRIS)
+def _titulo(ws, fila: int, texto: str, nota: str, ncols: int = 5) -> int:
+    """Banda azul con el nombre del reporte y la nota en blanco."""
+    banda = PatternFill("solid", fgColor=_AZUL)
+    ws.merge_cells(start_row=fila, start_column=1, end_row=fila, end_column=ncols)
+    ws.merge_cells(start_row=fila + 1, start_column=1, end_row=fila + 1, end_column=ncols)
+    for f in (fila, fila + 1):
+        for col in range(1, ncols + 1):
+            ws.cell(f, col).fill = banda
+    c = ws.cell(fila, 1, texto)
+    c.font = Font(bold=True, size=15, color="FFFFFF")
+    c.alignment = Alignment(vertical="center")
+    n = ws.cell(fila + 1, 1, nota)
+    n.font = Font(size=10, color="FFFFFF")
+    n.alignment = Alignment(vertical="center")
+    ws.row_dimensions[fila].height = 28
+    ws.row_dimensions[fila + 1].height = 18
     return fila + 3
 
 
 def _listado(ws, titulo: str, nota: str, columnas: list[str], filas: list[list[Any]], anchos: list[int]) -> None:
     """Hoja de una sola tabla larga: encabezado fijo y filtros de Excel en cada columna."""
-    fila = _titulo(ws, 1, titulo, nota)
+    fila = _titulo(ws, 1, titulo, nota, ncols=len(columnas))
     fin = _tabla(ws, fila, columnas, filas)
     ws.freeze_panes = ws.cell(fila + 1, 1)
     ws.auto_filter.ref = f"A{fila}:{get_column_letter(len(columnas))}{max(fila, fin - 1)}"
@@ -137,9 +174,11 @@ def generar_excel(datos: dict[str, Any]) -> bytes:
         ("Postulaciones", "postulaciones_por_mes"),
     ) if datos[clave] is not None]
     ws = wb.create_sheet(f"Actividad {hoja}")
+    ws.sheet_properties.tabColor = _AZUL
     fila = _titulo(
         ws, 1, f"Actividad {'diaria de' if mes else 'mensual'} {periodo}",
         f"Registros creados cada {'día' if mes else 'mes'} de {periodo} · {alcance}",
+        ncols=1 + len(series),
     )
     _tabla(
         ws, fila, ["Día" if mes else "Mes", *(t for t, _ in series)],
@@ -151,10 +190,12 @@ def generar_excel(datos: dict[str, Any]) -> bytes:
     _anchos(ws, [42, 24, 24, 24])
 
     ws = wb.create_sheet(f"Distribución {hoja}")
+    ws.sheet_properties.tabColor = "FF0000"
     total_ops = sum(m["cantidad"] for m in datos["oportunidades_por_mes"])
     total_post = sum(m["cantidad"] for m in datos["postulaciones_por_mes"])
     fila = _titulo(ws, 1, f"Distribución {periodo}",
-                   f"Cada porcentaje es la parte del total de registros creados en {periodo} · {alcance}")
+                   f"Cada porcentaje es la parte del total de registros creados en {periodo} · {alcance}",
+                   ncols=3)
     for nombre, cantidad, serie, base, con_total in (
         ("Área del voluntariado", "Voluntariados", datos["oportunidades_por_area"], total_ops, True),
         ("Estado de la postulación", "Postulaciones", datos["postulaciones_por_estado"], total_post, True),
@@ -199,7 +240,7 @@ def generar_excel_impacto(org: Organizacion, filas: list[tuple[Any, Any, Any]], 
 
     ws = wb.active
     ws.title = "Resumen"
-    fila = _titulo(ws, 1, f"Reporte de impacto · {org.nombre or 'Organización'}", f"{alcance} · {_hoy()}")
+    fila = _titulo(ws, 1, f"Reporte de impacto · {org.nombre or 'Organización'}", f"{alcance} · {_hoy()}", ncols=2)
     _tabla(ws, fila, ["Indicador", "Total"], [
         ["Voluntariados con postulaciones", len({op.id for _, op, _ in filas})],
         ["Postulaciones recibidas", len(filas)],
