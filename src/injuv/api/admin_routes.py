@@ -12,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response, 
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import extract, func, or_, select
+from sqlalchemy.orm import aliased
 
 from injuv.api.deps import AdminUser, DbSession
 from injuv.db.models import (
@@ -501,26 +502,57 @@ def _reportes_pendientes(db: DbSession, postulacion_ids: list[int]) -> dict[int,
     return agrupado
 
 
-def _cerrar_reportes(db: DbSession, p: Postulacion, estado: str, texto: str) -> None:
+def _cerrar_reportes(db: DbSession, p: Postulacion, estado: str, texto: str, motivo: str | None = None) -> None:
     """Marca los reportes pendientes de la reseña y avisa a quienes reportaron."""
     pendientes = db.scalars(
         select(ReporteResena).where(ReporteResena.postulacion_id == p.id, ReporteResena.estado == "pendiente")
     ).all()
     if not pendientes:
         return
-    titulo = db.scalar(select(Oportunidad.titulo).where(Oportunidad.id == p.oportunidad_id)) or ""
+    op = db.get(Oportunidad, p.oportunidad_id)
+    titulo = op.titulo if op else ""
     ahora = datetime.now()
     for rep in pendientes:
         rep.estado = estado
         rep.resuelto_at = ahora
+    destinatarios: set[int] = {rep.reportado_por for rep in pendientes}
+    admins: list[Usuario] = []
+    if op:
+        org = db.get(Organizacion, op.organizacion_id)
+        if org:
+            dueno = db.get(Usuario, org.id_usuario_org) if org.id_usuario_org else None
+            miembros_admin = db.scalars(
+                select(Usuario).where(
+                    Usuario.organizacion_afiliada == org.id, Usuario.organizacion_rol == "admin"
+                )
+            ).all()
+            admins = ([dueno] if dueno else []) + [m for m in miembros_admin if not dueno or m.id != dueno.id]
+            destinatarios |= {a.id for a in admins}
+    mensaje = texto.format(titulo=titulo)
+    motivo_txt = (motivo or "").strip()
+    if motivo_txt:
+        mensaje += f" Motivo: {motivo_txt}"
     notificaciones.notificar_varios(
         db,
-        [rep.reportado_por for rep in pendientes],
+        sorted(destinatarios),
         "reporte_resena",
         "Revisamos tu reporte",
-        texto.format(titulo=titulo),
+        mensaje,
         "/organizacion/resenas",
     )
+    resena = (p.resena_usuario or "").strip()
+    extracto = f"<p>Reseña: «{html.escape(resena[:280])}{'…' if len(resena) > 280 else ''}»</p>" if resena else ""
+    resultado = "resuelto (reseña eliminada)" if estado == "resuelto" else "descartado (la reseña se mantiene)"
+    motivo_html = f"<p><strong>Motivo:</strong> {html.escape(motivo_txt)}</p>" if motivo_txt else ""
+    for a in admins:
+        mailer.send_email(
+            a.email,
+            f"Tu reporte de reseña fue {resultado}",
+            "Revisamos tu reporte de reseña",
+            f"<p>Hola <strong>{html.escape(serializers.nombre_completo(a))}</strong>,</p>"
+            f"<p>{html.escape(mensaje)}</p>{extracto}{motivo_html}"
+            "<p>Puedes ver el detalle en tu panel, en la sección Reseñas.</p>",
+        )
 
 
 @router.delete("/resenas/{postulacion_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -545,8 +577,45 @@ def borrar_resena(postulacion_id: int, tipo: Literal["voluntario", "organizacion
     db.commit()
 
 
+@router.get("/resenas/reportes-cerrados")
+def reportes_cerrados(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
+    """Historial de reportes de reseñas ya resueltos (borrados) o descartados, del más reciente al más antiguo."""
+    Rep = aliased(Usuario)
+    Vol = aliased(Usuario)
+    rows = db.execute(
+        select(ReporteResena, Postulacion, Oportunidad, Organizacion, Rep, Vol)
+        .join(Postulacion, ReporteResena.postulacion_id == Postulacion.id)
+        .join(Oportunidad, Postulacion.oportunidad_id == Oportunidad.id)
+        .join(Organizacion, Oportunidad.organizacion_id == Organizacion.id)
+        .outerjoin(Rep, ReporteResena.reportado_por == Rep.id)
+        .join(Vol, Postulacion.usuario_id == Vol.id)
+        .where(ReporteResena.estado.in_(("resuelto", "descartado")))
+        .order_by(ReporteResena.resuelto_at.desc())
+        .limit(100)
+    ).all()
+    return [
+        {
+            "id": rep.id,
+            "estado": rep.estado,
+            "motivo": rep.motivo,
+            "detalle": rep.detalle,
+            "created_at": rep.created_at.isoformat() if rep.created_at else None,
+            "resuelto_at": rep.resuelto_at.isoformat() if rep.resuelto_at else None,
+            "reportado_por_nombre": serializers.nombre_completo(rep_u) if rep_u else "",
+            "voluntario_nombre": serializers.nombre_completo(vol),
+            "organizacion_nombre": org.nombre,
+            "oportunidad_titulo": op.titulo,
+        }
+        for rep, _p, op, org, rep_u, vol in rows
+    ]
+
+
+class DescartarBody(BaseModel):
+    motivo: str = Field(min_length=3, max_length=500)
+
+
 @router.post("/resenas/{postulacion_id}/descartar-reporte", status_code=status.HTTP_204_NO_CONTENT)
-def descartar_reporte(postulacion_id: int, db: DbSession, _: AdminUser) -> None:
+def descartar_reporte(postulacion_id: int, body: DescartarBody, db: DbSession, _: AdminUser) -> None:
     p = db.get(Postulacion, postulacion_id)
     if not p:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Esa reseña no existe")
@@ -555,5 +624,11 @@ def descartar_reporte(postulacion_id: int, db: DbSession, _: AdminUser) -> None:
     )
     if not pendiente:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No hay reportes pendientes para esta reseña")
-    _cerrar_reportes(db, p, "descartado", "La reseña en «{titulo}» no infringe las normas y se mantiene publicada.")
+    _cerrar_reportes(
+        db,
+        p,
+        "descartado",
+        "La reseña en «{titulo}» no infringe las normas y se mantiene publicada.",
+        motivo=body.motivo.strip(),
+    )
     db.commit()
