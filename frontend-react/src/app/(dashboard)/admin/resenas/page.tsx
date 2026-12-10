@@ -53,7 +53,7 @@ export default function AdminResenasPage() {
         (!soloReportadas || nReportadas === 0 || r.reportes.length > 0) &&
         (!q || [r.usuario_nombre, r.organizacion_nombre, r.oportunidad_titulo, r.resena_usuario, r.resena_org].some((t) => normalizar(t).includes(q))),
     );
-    return lista.sort((a, b) => (antiguas ? ms(a) - ms(b) : ms(b) - ms(a)));
+    return lista.sort((a, b) => (antiguas ? ms(a) - ms(b) || a.id - b.id : ms(b) - ms(a) || b.id - a.id));
   }, [data, busqueda, antiguas, soloReportadas, nReportadas]);
   const totalPaginas = Math.max(1, Math.ceil(vista.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
