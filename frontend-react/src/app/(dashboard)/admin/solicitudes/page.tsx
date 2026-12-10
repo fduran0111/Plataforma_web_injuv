@@ -101,7 +101,7 @@ export default function AdminSolicitudesPage() {
                 <Button size="sm" onClick={() => setReview({ s, estado: "aprobada" })}>
                   <CheckCircle2 className="h-4 w-4" /> Aprobar
                 </Button>
-                <Button size="sm" variant="danger" onClick={() => setReview({ s, estado: "rechazada" })}>
+                <Button size="sm" variant="danger-soft" onClick={() => setReview({ s, estado: "rechazada" })}>
                   <XCircle className="h-4 w-4" /> Rechazar
                 </Button>
               </div>

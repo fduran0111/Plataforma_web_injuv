@@ -133,6 +133,19 @@ def notify_postulacion_creada(
     )
 
 
+def notify_solicitud_recibida(email: str | None, nombre: str, organizacion: str) -> None:
+    send_email(
+        email,
+        "Solicitud de organización recibida - INJUV",
+        "¡Recibimos tu solicitud!",
+        f"<p>Hola <strong>{html.escape(nombre or 'equipo')}</strong>,</p>"
+        f"<p>Recibimos la solicitud para registrar <strong>«{html.escape(organizacion)}»</strong> en la "
+        "Plataforma Nacional de Voluntariado. El equipo INJUV la revisará y te avisaremos por correo "
+        "cuando sea aprobada o rechazada.</p>"
+        "<p>Mientras tanto, puedes ver su estado en tu perfil.</p>",
+    )
+
+
 def notify_cambio_estado(
     email: str | None, nombre: str, oportunidad: str, estado: str, motivo: str | None, de: Remitente | None = None
 ) -> bool:
@@ -216,6 +229,40 @@ def notify_oportunidad_cerrada(email: str | None, nombre: str, oportunidad: str,
         f"<p>La oportunidad <strong>{html.escape(oportunidad)}</strong> cerró su convocatoria. "
         "Revisa el estado de tu postulación en tu perfil.</p>",
         "#6b7280",
+        de=de,
+    )
+
+
+def notify_voluntariado_eliminado(
+    email: str | None, nombre: str, oportunidad: str, motivo: str, de: Remitente | None = None
+) -> None:
+    send_email(
+        email,
+        "Un voluntariado de tu organización fue eliminado",
+        "El INJUV eliminó un voluntariado",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>El equipo INJUV eliminó el voluntariado <strong>«{html.escape(oportunidad)}»</strong> "
+        "de tu organización, junto con sus postulaciones asociadas.</p>"
+        f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>"
+        "<p>Si tienes dudas, puedes responder a este correo.</p>",
+        "#ef4444",
+        de=de,
+    )
+
+
+def notify_organizacion_eliminada(
+    email: str | None, nombre: str, organizacion: str, motivo: str, de: Remitente | None = None
+) -> None:
+    send_email(
+        email,
+        "Tu organización fue eliminada de la plataforma",
+        "El INJUV eliminó tu organización",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>El equipo INJUV eliminó la organización <strong>«{html.escape(organizacion)}»</strong> "
+        "de la plataforma, junto con sus voluntariados y postulaciones. Tu cuenta sigue activa como voluntario.</p>"
+        f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>"
+        "<p>Si consideras que es un error, puedes responder a este correo.</p>",
+        "#ef4444",
         de=de,
     )
 

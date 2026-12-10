@@ -152,15 +152,18 @@
 
   /* Botón sólido: borde de tinta y sombra suave que se "aprieta" al pulsar */
   .boton-solido {
-    box-shadow: 0 4px 10px -6px rgb(15 27 45 / 0.35);
+    box-shadow: 0 1px 2px rgb(15 27 45 / 0.06);
+  }
+  .boton-solido.bg-brand,
+  .boton-solido.bg-brand-red {
+    border-color: transparent;
   }
   .boton-solido:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 8px 16px -8px rgb(15 27 45 / 0.4);
+    box-shadow: 0 4px 12px -6px rgb(15 27 45 / 0.3);
   }
   .boton-solido:active {
-    transform: translateY(1px);
-    box-shadow: 0 1px 3px -1px rgb(15 27 45 / 0.3);
+    transform: scale(0.96);
+    box-shadow: 0 1px 2px rgb(15 27 45 / 0.06);
   }
   @media (prefers-reduced-motion: reduce) {
     .boton-solido:hover,
@@ -841,29 +844,6 @@ input[type="password"]::-ms-clear {
 .panel .recorte::before {
   display: none;
 }
-.panel .boton-solido {
-  border-width: 1px;
-  border-color: rgb(15 27 45 / 0.14);
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgb(15 27 45 / 0.06);
-  transition:
-    background-color 160ms ease,
-    color 160ms ease,
-    transform 160ms var(--ease-out),
-    box-shadow 160ms ease;
-}
-.panel .boton-solido.bg-brand,
-.panel .boton-solido.bg-brand-red {
-  border-color: transparent;
-}
-.panel .boton-solido:hover {
-  transform: none;
-  box-shadow: 0 4px 12px -6px rgb(15 27 45 / 0.3);
-}
-.panel .boton-solido:active {
-  transform: scale(0.97);
-  box-shadow: 0 1px 2px rgb(15 27 45 / 0.06);
-}
 .panel :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea) {
   border-width: 1px;
   border-color: rgb(15 27 45 / 0.14);
@@ -891,8 +871,5 @@ input[type="password"]::-ms-clear {
 @media (prefers-reduced-motion: reduce) {
   .panel-cajon {
     transition: none;
-  }
-  .panel .boton-solido:active {
-    transform: none;
   }
 }

@@ -3,7 +3,8 @@
 import { ChevronDown, ChevronUp, Download, FileCheck2, Mail, MapPin, MessageCircle, Phone, Send, Star, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, Avatar, Badge, Button, buttonClass, Card, Checkbox, Input, Modal, Select, Spinner, Stars, Textarea } from "@/components/ui";
-import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch, fileUrl } from "@/lib/api";
 import { ESTADO_POSTULACION_TONE, ESTADOS_POSTULACION, MOTIVOS_NO_SELECCION } from "@/lib/constants";
 import { formatDate, formatRut } from "@/lib/format";
 import type { Asistencia, FichaPostulante, Postulante, PreguntaOportunidad } from "@/lib/types";
@@ -36,6 +37,7 @@ export default function PostulanteCard({
    * "lectura": ve todo, pero no modifica. */
   modo?: "gestion" | "tutor" | "lectura";
 }) {
+  const descargar = useDescarga();
   const soloLectura = modo === "lectura";
   const gestiona = modo === "gestion";
   const [correoOpen, setCorreoOpen] = useState(false);
@@ -318,7 +320,7 @@ export default function PostulanteCard({
                       key={c.tipo}
                       size="sm"
                       variant="outline"
-                      onClick={() => downloadFile(`/postulaciones/${p.id}/certificado-personal/${c.tipo}`, `${c.tipo}.pdf`)}
+                      onClick={() => descargar(`/postulaciones/${p.id}/certificado-personal/${c.tipo}`, `${c.tipo}.pdf`)}
                     >
                       <FileCheck2 className="h-4 w-4" /> {c.tipo === "antecedentes" ? "Antecedentes" : "Inhabilidades"}
                       {c.fecha_emision ? ` (${formatDate(c.fecha_emision)})` : ""}
@@ -394,7 +396,7 @@ export default function PostulanteCard({
       {soloLectura ? (
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
           {p.tiene_certificado && (
-            <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
+            <Button size="sm" variant="secondary" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
               <Download className="h-4 w-4" /> Ver certificado
             </Button>
           )}
@@ -406,7 +408,7 @@ export default function PostulanteCard({
         <input ref={certRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => elegirCertificado(e.target.files?.[0])} />
         {p.tiene_certificado ? (
           <>
-            <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
+            <Button size="sm" variant="secondary" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
               <Download className="h-4 w-4" /> Ver certificado
             </Button>
             <Button size="sm" variant="outline" loading={busy} onClick={enviarCertificado}>

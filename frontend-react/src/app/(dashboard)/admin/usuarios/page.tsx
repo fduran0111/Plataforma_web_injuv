@@ -6,7 +6,8 @@ import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Inpu
 import FilasAnimadas from "@/components/admin/FilasAnimadas";
 import { useApi } from "@/hooks/useApi";
 import { useListado } from "@/hooks/useListado";
-import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch, fileUrl } from "@/lib/api";
 import { ROL_LABEL } from "@/lib/constants";
 import { formatDate, formatRut, fullName } from "@/lib/format";
 import type { Organizacion, Rol, Usuario } from "@/lib/types";
@@ -18,6 +19,7 @@ const POR_PAGINA = 7;
 const ROL_TONE: Record<Rol, "blue" | "amber" | "red"> = { user: "blue", organizacion: "amber", admin: "red" };
 
 export default function AdminUsuariosPage() {
+  const descargar = useDescarga();
   const toast = useToast();
   const { user: me } = useAuth();
   const orgs = useApi<Organizacion[]>("/admin/organizaciones");
@@ -82,7 +84,7 @@ export default function AdminUsuariosPage() {
         title="Usuarios"
         description={filtros ? `${total} ${total === 1 ? "cuenta coincide" : "cuentas coinciden"} con la búsqueda.` : `${total} cuentas registradas en la plataforma.`}
         actions={
-          <Button variant="outline" onClick={() => downloadFile("/admin/usuarios/exportar", "usuarios.csv")}>
+          <Button variant="outline" onClick={() => descargar("/admin/usuarios/exportar", "usuarios.csv")}>
             <Download className="h-4 w-4" /> Exportar CSV
           </Button>
         }

@@ -341,13 +341,28 @@ def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
 
 
 @router.delete("/organizaciones/{org_id}", status_code=status.HTTP_204_NO_CONTENT)
-def borrar_organizacion(org_id: int, db: DbSession, _: AdminUser) -> None:
+def borrar_organizacion(
+    org_id: int, db: DbSession, _: AdminUser, background: BackgroundTasks, motivo: str | None = None
+) -> None:
     org = db.get(Organizacion, org_id)
     if not org:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Organización no encontrada")
-    if org.id_usuario_org:
-        admin = db.get(Usuario, org.id_usuario_org)
-        if admin and admin.rol == "organizacion":
+    motivo_limpio = (motivo or "").strip()
+    if not motivo_limpio:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Indica el motivo de la eliminación")
+    admin = db.get(Usuario, org.id_usuario_org) if org.id_usuario_org else None
+    if admin:
+        nombre = f"{admin.nombre or ''} {admin.apellido or ''}".strip()
+        background.add_task(mailer.notify_organizacion_eliminada, admin.email, nombre, org.nombre, motivo_limpio)
+        notificaciones.notificar(
+            db,
+            admin.id,
+            "organizacion_eliminada",
+            "El INJUV eliminó tu organización",
+            f"«{org.nombre}» fue eliminada de la plataforma. Motivo: {motivo_limpio}",
+            "/perfil",
+        )
+        if admin.rol == "organizacion":
             admin.rol = "user"
     eliminar_organizacion(db, org)
     db.commit()
@@ -413,7 +428,7 @@ def revisar_solicitud(
     comentario = (body.comentario or "").strip()
     titulo = "Solicitud de organización aprobada" if aprobada else "Solicitud de organización rechazada"
     texto = f"Tu solicitud para «{s.nombre}» fue {body.estado}." + (f" Comentario del equipo: {comentario}" if comentario else "")
-    notificaciones.notificar(db, solicitante.id, "solicitud_organizacion", titulo, texto, "/perfil")
+    notificaciones.notificar(db, solicitante.id, "solicitud_organizacion", titulo, texto, "/perfil/solicitud-organizacion")
     db.commit()
     background.add_task(
         mailer.send_email,

@@ -7,7 +7,7 @@ from unittest.mock import patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
@@ -16,8 +16,9 @@ from sqlalchemy.pool import StaticPool
 from injuv.api import admin_routes, organizaciones_routes
 from injuv.db import get_db
 from injuv.db.base import Base
-from injuv.db.models import Oportunidad, Organizacion, Postulacion, Usuario
+from injuv.db.models import Notificacion, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.jwt_tokens import create_access_token
+from injuv.services import mailer
 
 
 @compiles(JSONB, "sqlite")
@@ -73,6 +74,21 @@ class EstadisticasTest(TestCase):
         self.assertEqual(sum(e["cantidad"] for e in d["postulaciones_por_estado"]),
                          sum(m["cantidad"] for m in d["postulaciones_por_mes"]))
         self.assertEqual(self._stats(2025)["oportunidades_por_area"], [{"label": "Salud", "cantidad": 1}])
+
+    def test_borrar_organizacion_exige_motivo_y_avisa_por_correo(self):
+        r = self.client.delete("/admin/organizaciones/1", headers=self.auth)
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNotNone(self.db.get(Organizacion, 1))
+        with patch.object(mailer, "notify_organizacion_eliminada") as aviso:
+            r = self.client.delete("/admin/organizaciones/1?motivo=organizacion duplicada", headers=self.auth)
+        self.assertEqual(r.status_code, 204, r.text)
+        aviso.assert_called_once_with("d@o.cl", "Dueña", "Igual", "organizacion duplicada")
+        self.assertIsNone(self.db.get(Organizacion, 1))
+        # El admin de la organización queda como voluntario y con aviso en la plataforma.
+        self.assertEqual(self.db.get(Usuario, 2).rol, "user")
+        n = self.db.scalar(select(Notificacion).where(Notificacion.usuario_id == 2))
+        self.assertIsNotNone(n)
+        self.assertIn("duplicada", n.texto)
 
     def test_excel_trae_las_cifras_del_panel(self):
         self.db.get(Organizacion, 2).nombre = "=1+1"

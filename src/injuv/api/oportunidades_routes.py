@@ -552,9 +552,16 @@ def cambiar_estado(
 
 
 @router.delete("/{oportunidad_id}", status_code=status.HTTP_204_NO_CONTENT)
-def eliminar(oportunidad_id: int, db: DbSession, user: CurrentUser) -> None:
+def eliminar(
+    oportunidad_id: int, db: DbSession, user: CurrentUser, background: BackgroundTasks, motivo: str | None = None
+) -> None:
     op = get_oportunidad_or_404(db, oportunidad_id)
-    ensure_can_manage(db, op, user, solo_admin_org=True)
+    org = ensure_can_manage(db, op, user, solo_admin_org=True)
+    # Cuando elimina el INJUV (no el admin de la organización), el motivo es obligatorio
+    # y se envía por correo al administrador de la organización.
+    motivo_limpio = (motivo or "").strip()
+    if is_admin(user.rol) and not motivo_limpio:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Indica el motivo de la eliminación")
     postulaciones = db.scalars(select(Postulacion).where(Postulacion.oportunidad_id == op.id)).all()
     # M8: un voluntariado con certificados emitidos u horas registradas no se puede borrar.
     if any(
@@ -589,6 +596,21 @@ def eliminar(oportunidad_id: int, db: DbSession, user: CurrentUser) -> None:
         files.delete("certificados_voluntarios", p.ruta_certificado_pdf)
         db.delete(p)
     files.delete(IMAGEN_FOLDER, op.imagen_filename)
+    if is_admin(user.rol) and org and org.id_usuario_org:
+        admin_org = db.get(Usuario, org.id_usuario_org)
+        if admin_org and admin_org.id != user.id:
+            nombre = f"{admin_org.nombre or ''} {admin_org.apellido or ''}".strip()
+            notificaciones.notificar(
+                db,
+                admin_org.id,
+                "voluntariado_eliminado",
+                "El INJUV eliminó un voluntariado",
+                f"«{op.titulo}» fue eliminado junto con sus postulaciones. Motivo: {motivo_limpio}",
+                "/organizacion/oportunidades",
+            )
+            background.add_task(
+                mailer.notify_voluntariado_eliminado, admin_org.email, nombre, op.titulo, motivo_limpio
+            )
     db.delete(op)
     db.commit()
 

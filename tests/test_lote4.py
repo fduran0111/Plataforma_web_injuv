@@ -158,6 +158,26 @@ class Lote4Test(TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(envios, ["v@v.cl"])
 
+    # ---------- Solicitud de organización: aviso al INJUV y correo de confirmación ----------
+
+    def test_crear_solicitud_avisa_al_injuv_y_confirma_por_correo(self):
+        self.db.add(Usuario(id=3, rol="admin", nombre="Admin", email="a@injuv.cl",
+                            certificado_voluntariado=[], certificado_personales=[], habilidades=[]))
+        self.db.commit()
+        envios = []
+        cuerpo = {"nombre": "Fundación Nueva", "rut": "65.555.555-5", "fecha_creacion": "2020-01-15",
+                  "region": "Metropolitana", "ciudad": "Santiago", "comuna": "Providencia",
+                  "descripcion": "Trabajamos con jóvenes de la comuna en actividades comunitarias.",
+                  "redes_sociales": []}
+        with patch.object(mailer, "notify_solicitud_recibida", side_effect=lambda email, *a, **k: envios.append(email) or True):
+            r = self.client.post("/organizaciones/solicitudes", json=cuerpo, headers=self.auth[2])
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(envios, ["v@v.cl"])
+        from injuv.db.models import Notificacion
+        avisos = self.db.scalars(select(Notificacion).where(Notificacion.tipo == "solicitud_organizacion")).all()
+        self.assertEqual({n.usuario_id for n in avisos}, {3})  # solo administradores del INJUV
+        self.assertIn("Fundación Nueva", avisos[0].texto)
+
     # ---------- Cambio de correo exige contraseña ----------
 
     def test_cambio_de_correo_pide_password_actual(self):

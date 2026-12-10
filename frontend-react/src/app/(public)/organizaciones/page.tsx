@@ -1,10 +1,10 @@
 "use client";
 
-import { ArrowUpRight, Building2, MapPin, Search } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Building2, MapPin, Search } from "lucide-react";
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import Portada from "@/components/public/Portada";
-import { Avatar, Button, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
+import { Avatar, Button, Card, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
 import { useListado } from "@/hooks/useListado";
 import { fileUrl } from "@/lib/api";
 import { REGIONES } from "@/lib/constants";
@@ -110,6 +110,20 @@ export default function OrganizacionesPage() {
             <Button variant="outline" size="lg" loading={cargandoMas} onClick={verMas}>Ver más organizaciones</Button>
           </div>
         )}
+        <Link href="/perfil/solicitud-organizacion" className="group mt-14 block">
+          <Card className="flex items-center gap-4 border-dashed p-5 transition-all group-hover:border-brand/40 sm:p-6">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand" aria-hidden>
+              <Building2 className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-fg">¿Tienes una organización?</span>
+              <span className="block text-sm text-fg-muted">Regístrala para publicar voluntariados y gestionar postulantes.</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-1.5 text-sm font-semibold text-brand transition-transform group-hover:translate-x-1">
+              Registrarme <ArrowRight className="h-4 w-4" aria-hidden />
+            </span>
+          </Card>
+        </Link>
       </div>
     </>
   );

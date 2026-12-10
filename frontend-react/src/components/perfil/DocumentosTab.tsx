@@ -3,7 +3,8 @@
 import { Download, FileCheck2, FileUp, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, Button, Card, Field, Input } from "@/components/ui";
-import { apiFetch, downloadFile } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch } from "@/lib/api";
 import { formatDate, formatRut } from "@/lib/format";
 import type { CertificadoPersonal, Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -23,6 +24,7 @@ const TIPOS: { value: CertificadoPersonal["tipo"]; title: string; description: s
 ];
 
 export default function DocumentosTab({ user }: { user: Usuario }) {
+  const descargar = useDescarga();
   const { setUser } = useAuth();
   const toast = useToast();
   const [fecha, setFecha] = useState<Record<string, string>>({});
@@ -90,7 +92,7 @@ export default function DocumentosTab({ user }: { user: Usuario }) {
                     Emitido el {formatDate(c.fecha_emision)} · subido el {formatDate(c.subido_en)}
                   </p>
                   <div className="mt-3 flex gap-2">
-                    <Button size="sm" variant="secondary" onClick={() => downloadFile(`/usuarios/me/certificados/${tipo}`, `${tipo}.pdf`)}>
+                    <Button size="sm" variant="secondary" onClick={() => descargar(`/usuarios/me/certificados/${tipo}`, `${tipo}.pdf`)}>
                       <Download className="h-4 w-4" /> Descargar
                     </Button>
                     <Button size="sm" variant="ghost" className="text-red-600" loading={busy === tipo} onClick={() => eliminar(tipo)}>

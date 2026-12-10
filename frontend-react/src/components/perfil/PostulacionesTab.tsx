@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { Alert, Badge, Button, Card, Checkbox, ConfirmModal, EmptyState, ErrorState, LinkButton, Modal, Spinner, Stars, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
-import { apiFetch, downloadFile } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch } from "@/lib/api";
 import { ESTADO_POSTULACION_TONE } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
 import type { Asistencia, PostulacionUsuario, Usuario } from "@/lib/types";
@@ -41,6 +42,7 @@ export function TarjetaPostulacion({
   onDeclin: (p: PostulacionUsuario) => void;
   onReview: (p: PostulacionUsuario) => void;
 }) {
+  const descargar = useDescarga();
   const seleccionado = p.estado === "Seleccionado";
   const finalizada = p.estado === "No seleccionado" || p.estado === "Declinada por usuario";
   const motivo = p.motivo_no_seleccion_otro || p.motivo_no_seleccion;
@@ -143,7 +145,7 @@ export function TarjetaPostulacion({
 
             <div className="mt-5 flex flex-wrap gap-2">
               {seleccionado && p.tiene_certificado && (
-                <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
+                <Button size="sm" variant="secondary" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
                   <Download className="h-4 w-4" /> Descargar certificado
                 </Button>
               )}

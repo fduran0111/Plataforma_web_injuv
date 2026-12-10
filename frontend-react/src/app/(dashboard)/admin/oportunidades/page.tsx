@@ -3,7 +3,7 @@
 import { FileText, MapPin, Search, Trash2, Users } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, PageHeader, Select, Spinner } from "@/components/ui";
+import { Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import FilasAnimadas from "@/components/admin/FilasAnimadas";
 import { useApi } from "@/hooks/useApi";
 import { apiFetch } from "@/lib/api";
@@ -17,6 +17,7 @@ export default function AdminOportunidadesPage() {
   const [q, setQ] = useState("");
   const [estado, setEstado] = useState("");
   const [deleting, setDeleting] = useState<Oportunidad | null>(null);
+  const [motivo, setMotivo] = useState("");
   const [busy, setBusy] = useState(false);
 
   const lista = (data ?? []).filter(
@@ -27,11 +28,16 @@ export default function AdminOportunidadesPage() {
 
   async function eliminar() {
     if (!deleting) return;
+    if (!motivo.trim()) {
+      toast("Indica el motivo de la eliminación; se enviará por correo al administrador de la organización.", "error");
+      return;
+    }
     setBusy(true);
     try {
-      await apiFetch(`/oportunidades/${deleting.id}`, { method: "DELETE" });
-      toast("Voluntariado eliminado");
+      await apiFetch(`/oportunidades/${deleting.id}?motivo=${encodeURIComponent(motivo.trim())}`, { method: "DELETE" });
+      toast("Voluntariado eliminado; se avisó al administrador de la organización");
       setDeleting(null);
+      setMotivo("");
       reload();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -89,7 +95,7 @@ export default function AdminOportunidadesPage() {
       )}
       <ConfirmModal
         open={!!deleting}
-        onClose={() => setDeleting(null)}
+        onClose={() => { setDeleting(null); setMotivo(""); }}
         onConfirm={eliminar}
         loading={busy}
         danger
@@ -98,6 +104,19 @@ export default function AdminOportunidadesPage() {
         message={
           <>
             Vas a eliminar <strong>{deleting?.titulo}</strong> ({deleting?.organizacion_nombre}) junto con sus {deleting?.num_postulaciones} postulaciones.
+            <span className="mt-4 block">
+              <label htmlFor="motivo-eliminacion" className="mb-1 block text-sm font-semibold text-fg">
+                Motivo <span aria-hidden className="text-red-600">*</span>
+              </label>
+              <Textarea
+                id="motivo-eliminacion"
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder="Ej.: incumple las reglas de publicación…"
+                className="min-h-20"
+              />
+              <span className="mt-1 block text-xs text-fg-muted">Se enviará por correo al administrador de la organización.</span>
+            </span>
           </>
         }
       />
