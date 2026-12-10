@@ -64,3 +64,12 @@ class LoginBody(BaseModel):
 class ChangePasswordBody(BaseModel):
     password_actual: str
     password_nueva: str = Field(min_length=8, max_length=128)
+
+
+class RecuperarBody(BaseModel):
+    email: EmailStr
+
+
+class RestablecerBody(BaseModel):
+    token: str = Field(min_length=1, max_length=300)
+    password_nueva: str = Field(min_length=8, max_length=128)

@@ -75,6 +75,7 @@ export const CATEGORIAS_ACADEMIA: Record<string, string> = {
   videos_tutoriales: "Videos tutoriales",
 };
 
+export const ESTADO_DOC_LABEL = { pendiente: "En revisión", aprobado: "Aprobado", rechazado: "Rechazado" };
 export const ESTADO_DOC_TONE: Record<string, Tone> = {
   pendiente: "amber",
   aprobado: "green",
@@ -94,3 +95,9 @@ export const MOTIVOS_REPORTE_RESENA = {
   spam: "Spam o publicidad",
   otro: "Otro motivo",
 } as const;
+
+/** Nombres de los meses en minúscula, como se escriben dentro de una frase ("diciembre de 2026"). */
+export const MESES = [
+  "enero", "febrero", "marzo", "abril", "mayo", "junio",
+  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+] as const;

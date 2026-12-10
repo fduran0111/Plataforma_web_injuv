@@ -3,7 +3,8 @@
 import { ChevronDown, ChevronUp, Download, FileCheck2, Mail, MapPin, MessageCircle, Phone, Send, Star, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, Avatar, Badge, Button, buttonClass, Card, Checkbox, Input, Modal, Select, Spinner, Stars, Textarea } from "@/components/ui";
-import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch, fileUrl } from "@/lib/api";
 import { ESTADO_POSTULACION_TONE, ESTADOS_POSTULACION, MOTIVOS_NO_SELECCION } from "@/lib/constants";
 import { formatDate, formatRut } from "@/lib/format";
 import type { Asistencia, FichaPostulante, Postulante, PreguntaOportunidad } from "@/lib/types";
@@ -36,6 +37,7 @@ export default function PostulanteCard({
    * "lectura": ve todo, pero no modifica. */
   modo?: "gestion" | "tutor" | "lectura";
 }) {
+  const descargar = useDescarga();
   const soloLectura = modo === "lectura";
   const gestiona = modo === "gestion";
   const [correoOpen, setCorreoOpen] = useState(false);
@@ -99,19 +101,38 @@ export default function PostulanteCard({
     run(() => apiFetch(`/postulaciones/${p.id}/asistencia`, { method: "PATCH", body: { horas_voluntariado: value } }), "Horas registradas");
   };
 
-  const cambiarEstado = () =>
-    run(
-      () =>
-        apiFetch(`/postulaciones/${p.id}/estado`, {
+  // B1: el aviso por correo se anuncia solo si el backend confirma el envío.
+  const cambiarEstado = (estado: string, extra: Record<string, unknown> = {}) => {
+    let enviado: boolean | undefined;
+    return run(
+      async () => {
+        const res = await apiFetch<Postulante & { correo_enviado?: boolean }>(`/postulaciones/${p.id}/estado`, {
           method: "PATCH",
-          body: {
-            estado: estadoModal,
-            motivo_no_seleccion: estadoModal === "No seleccionado" ? motivo : null,
-            motivo_no_seleccion_otro: estadoModal === "No seleccionado" && motivo === "Otro" ? motivoOtro : null,
-          },
-        }),
-      "Estado actualizado — se notificó por correo",
-    ).then((ok) => ok && setEstadoModal(null));
+          body: { estado, ...extra },
+        });
+        enviado = res.correo_enviado;
+        return res;
+      },
+    ).then((ok) => {
+      if (!ok) return false;
+      toast(
+        enviado === true
+          ? "Estado actualizado — se notificó por correo"
+          : enviado === false
+            ? "Estado actualizado — el aviso por correo no pudo enviarse"
+            : "Estado actualizado",
+        enviado === false ? "error" : undefined,
+      );
+      return true;
+    });
+  };
+
+  const confirmarEstado = () =>
+    estadoModal &&
+    cambiarEstado(estadoModal, {
+      motivo_no_seleccion: estadoModal === "No seleccionado" ? motivo : null,
+      motivo_no_seleccion_otro: estadoModal === "No seleccionado" && motivo === "Otro" ? motivoOtro : null,
+    }).then((ok) => ok && setEstadoModal(null));
 
   const cerrarCertificado = () => {
     setCertOpen(false);
@@ -299,7 +320,7 @@ export default function PostulanteCard({
                       key={c.tipo}
                       size="sm"
                       variant="outline"
-                      onClick={() => downloadFile(`/postulaciones/${p.id}/certificado-personal/${c.tipo}`, `${c.tipo}.pdf`)}
+                      onClick={() => descargar(`/postulaciones/${p.id}/certificado-personal/${c.tipo}`, `${c.tipo}.pdf`)}
                     >
                       <FileCheck2 className="h-4 w-4" /> {c.tipo === "antecedentes" ? "Antecedentes" : "Inhabilidades"}
                       {c.fecha_emision ? ` (${formatDate(c.fecha_emision)})` : ""}
@@ -336,8 +357,7 @@ export default function PostulanteCard({
           onChange={(e) => {
             const value = e.target.value;
             if (value === "No seleccionado") setEstadoModal(value);
-            else
-              run(() => apiFetch(`/postulaciones/${p.id}/estado`, { method: "PATCH", body: { estado: value } }), "Estado actualizado — se notificó por correo");
+            else cambiarEstado(value);
           }}
           options={ESTADOS_POSTULACION as unknown as string[]}
           className="h-9 text-xs"
@@ -350,14 +370,11 @@ export default function PostulanteCard({
           options={ASISTENCIAS.map((a) => ({ value: a, label: `Capacitación: ${a}` }))}
           className="h-9 text-xs"
         />
-        <Select
-          aria-label="Asistencia actividad"
-          value={p.asistencia_actividad}
-          disabled={busy || sinParticipacion}
-          onChange={(e) => setAsistencia("asistencia_actividad", e.target.value as Asistencia)}
-          options={ASISTENCIAS.map((a) => ({ value: a, label: `Actividad: ${a}` }))}
-          className="h-9 text-xs"
-        />
+        <p className="flex h-9 items-center rounded-xl border border-border bg-papel-strong/60 px-3 text-xs text-fg-secondary">
+          {p.dias_con_lista
+            ? `Días asistidos: ${p.dias_asistidos ?? 0} de ${p.dias_con_lista}`
+            : "Sin listas de asistencia"}
+        </p>
         <div className="flex gap-2">
           <input
             type="number"
@@ -379,25 +396,25 @@ export default function PostulanteCard({
       {soloLectura ? (
         <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
           {p.tiene_certificado && (
-            <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
+            <Button size="sm" variant="secondary" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
               <Download className="h-4 w-4" /> Ver certificado
             </Button>
           )}
-          <span className="text-xs text-fg-muted">Solo lectura: no eres tutor de este voluntariado.</span>
+          <span className="text-xs text-fg-muted">Solo el tutor del voluntariado o un administrador de la organización puede hacer esto.</span>
         </div>
       ) : (
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
-        {gestiona && (
         <>
         <input ref={certRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => elegirCertificado(e.target.files?.[0])} />
         {p.tiene_certificado ? (
           <>
-            <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
+            <Button size="sm" variant="secondary" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
               <Download className="h-4 w-4" /> Ver certificado
             </Button>
             <Button size="sm" variant="outline" loading={busy} onClick={enviarCertificado}>
               <Send className="h-4 w-4" /> Enviar por correo
             </Button>
+            {gestiona && (
             <Button
               size="sm"
               variant="ghost"
@@ -406,6 +423,7 @@ export default function PostulanteCard({
             >
               Quitar
             </Button>
+            )}
           </>
         ) : (
           <>
@@ -432,12 +450,6 @@ export default function PostulanteCard({
           </>
         )}
         </>
-        )}
-        {!gestiona && p.tiene_certificado && (
-          <Button size="sm" variant="secondary" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")}>
-            <Download className="h-4 w-4" /> Ver certificado
-          </Button>
-        )}
         <Button size="sm" variant="ghost" disabled={!!bloqueoCierre} title={bloqueoCierre ?? undefined} onClick={() => setResenaOpen(true)}>
           <Star className="h-4 w-4" /> {p.resena_org || p.calificacion_org != null ? "Editar evaluación" : "Evaluar voluntario"}
         </Button>
@@ -483,7 +495,7 @@ export default function PostulanteCard({
             <Button variant="outline" onClick={() => setEstadoModal(null)}>
               Cancelar
             </Button>
-            <Button variant="danger" loading={busy} disabled={motivo === "Otro" && motivoOtro.trim().length < 3} onClick={cambiarEstado}>
+            <Button variant="danger" loading={busy} disabled={motivo === "Otro" && motivoOtro.trim().length < 3} onClick={confirmarEstado}>
               Confirmar y notificar
             </Button>
           </>

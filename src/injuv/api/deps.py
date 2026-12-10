@@ -28,6 +28,15 @@ def _user_from_header(db: Session, authorization: str | None) -> Usuario | None:
     user = db.get(Usuario, user_id)
     if not user:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Usuario no encontrado")
+    # M10: un token emitido antes del último cambio de contraseña ya no sirve.
+    # `iat` tiene resolución de segundos: se compara truncado, igual que el resto del backend.
+    if user.password_changed_at:
+        try:
+            emitido = int(payload.get("iat") or 0)
+        except (TypeError, ValueError):
+            emitido = 0
+        if emitido and emitido < int(user.password_changed_at.timestamp()):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Tu sesión expiró. Ingresa nuevamente")
     return user
 
 
@@ -82,6 +91,18 @@ def organizacion_de_usuario(db: Session, user: Usuario) -> tuple[Organizacion | 
         if org:
             return org, "admin" if user.organizacion_rol == "admin" else "miembro"
     return None, None
+
+
+def es_voluntario(db: Session, user: Usuario) -> bool:
+    """Una cuenta afiliada a una organización (miembro o admin) o dueña de una no actúa como voluntario."""
+    if user.organizacion_afiliada:
+        return False
+    return db.scalar(select(Organizacion.id).where(Organizacion.id_usuario_org == user.id)) is None
+
+
+def require_voluntario(db: Session, user: Usuario) -> None:
+    if not es_voluntario(db, user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Las cuentas de organización no pueden postular a voluntariados")
 
 
 def es_admin_organizacion(user: Usuario, org: Organizacion | None) -> bool:

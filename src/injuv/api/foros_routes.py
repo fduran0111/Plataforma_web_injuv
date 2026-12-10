@@ -6,11 +6,11 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
 from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion
 from injuv.api.oportunidades_routes import get_oportunidad_or_404
-from injuv.db.models import ForoMensaje, Oportunidad, Organizacion, Postulacion, Usuario
+from injuv.db.models import ForoMensaje, Notificacion, Oportunidad, Organizacion, Postulacion, Usuario
 from injuv.security.rbac import is_admin
 from injuv.services import notificaciones
 from injuv.services.catalogo import rechazo_participacion
@@ -88,6 +88,21 @@ def mis_foros(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
     ).all():
         if not rechazo_participacion(p):
             ops[o.id] = o
+    # Anuncios sin leer por voluntariado: notificaciones "anuncio_foro" pendientes
+    # cuyo enlace apunta a la oportunidad (se marcan leídas al abrir el foro).
+    no_leidos: dict[str, int] = {
+        enlace: n
+        for enlace, n in db.execute(
+            select(Notificacion.enlace, func.count(Notificacion.id))
+            .where(
+                Notificacion.usuario_id == user.id,
+                Notificacion.leida.is_(False),
+                Notificacion.tipo == "anuncio_foro",
+            )
+            .group_by(Notificacion.enlace)
+        ).all()
+        if enlace
+    }
     resultado = []
     for o in ops.values():
         org = db.get(Organizacion, o.organizacion_id)
@@ -102,6 +117,7 @@ def mis_foros(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
                 "es_tutor": _es_staff(o, org, user),
                 "ultimo_mensaje": ultimo.texto if ultimo else None,
                 "ultima_fecha": ultimo.created_at.isoformat() if ultimo and ultimo.created_at else None,
+                "no_leidos": no_leidos.get(f"/oportunidades/{o.id}", 0),
             }
         )
     resultado.sort(key=lambda f: f["ultima_fecha"] or "", reverse=True)
@@ -112,6 +128,18 @@ def mis_foros(db: DbSession, user: CurrentUser) -> list[dict[str, Any]]:
 def listar_mensajes(oportunidad_id: int, db: DbSession, user: CurrentUser, canal: Canal = "chat") -> list[dict[str, Any]]:
     op = get_oportunidad_or_404(db, oportunidad_id)
     org, _ = _acceso(db, op, user)
+    # Abrir el foro marca como leídas las notificaciones de anuncios de este voluntariado.
+    db.execute(
+        update(Notificacion)
+        .where(
+            Notificacion.usuario_id == user.id,
+            Notificacion.leida.is_(False),
+            Notificacion.tipo == "anuncio_foro",
+            Notificacion.enlace == f"/oportunidades/{op.id}",
+        )
+        .values(leida=True)
+    )
+    db.commit()
     rows = db.execute(
         select(ForoMensaje, Usuario)
         .outerjoin(Usuario, Usuario.id == ForoMensaje.autor_id)
@@ -126,8 +154,9 @@ def listar_mensajes(oportunidad_id: int, db: DbSession, user: CurrentUser, canal
 def publicar(oportunidad_id: int, body: MensajeBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     op = get_oportunidad_or_404(db, oportunidad_id)
     org, staff = _acceso(db, op, user)
-    if body.canal == "anuncios" and not staff:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores pueden publicar anuncios")
+    # Foro de solo lectura para voluntarios: publica únicamente el equipo del voluntariado.
+    if not staff:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el equipo del voluntariado puede publicar")
     m = ForoMensaje(oportunidad_id=op.id, canal=body.canal, autor_id=user.id, texto=body.texto.strip(), created_at=datetime.now())
     db.add(m)
     if body.canal == "anuncios":
@@ -155,7 +184,7 @@ def fijar_mensaje(
     op = get_oportunidad_or_404(db, oportunidad_id)
     org, staff = _acceso(db, op, user)
     if not staff:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores pueden fijar mensajes")
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo el equipo del voluntariado puede fijar mensajes")
     m = db.scalar(
         select(ForoMensaje).where(ForoMensaje.id == mensaje_id, ForoMensaje.oportunidad_id == op.id)
     )

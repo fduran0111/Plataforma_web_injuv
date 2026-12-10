@@ -56,11 +56,6 @@ def usuario(u: Usuario) -> dict[str, Any]:
         "rol": normalize_role(u.rol),
         "horas_voluntariado": u.hora_voluntariado or 0,
         "acerca_de": u.acerca_de or "",
-        "habilidades": [
-            {"nombre": str(h.get("nombre", ""))[:60], "nivel": max(0, min(100, int(h.get("nivel", 0) or 0)))}
-            for h in _list(u.habilidades)
-            if isinstance(h, dict) and str(h.get("nombre", "")).strip()
-        ][:10],
         "tiene_foto": bool(u.foto_perfil),
         "foto_version": u.foto_perfil,
         "certificados_personales": [
@@ -118,7 +113,7 @@ def _ubicaciones(op: Oportunidad, org: Organizacion | None) -> list[dict[str, st
     return [{"region": region, "ciudad": op.ciudad_opor or (org.ciudad if org else "") or "", "comuna": op.comuna_opor or (org.comuna if org else "") or ""}]
 
 
-def oportunidad(op: Oportunidad, org: Organizacion | None = None, num_postulaciones: int = 0) -> dict[str, Any]:
+def oportunidad(op: Oportunidad, org: Organizacion | None = None, num_postulaciones: int = 0, con_telefono: bool = False) -> dict[str, Any]:
     return {
         "id": op.id,
         "titulo": op.titulo,
@@ -137,7 +132,8 @@ def oportunidad(op: Oportunidad, org: Organizacion | None = None, num_postulacio
         "responsable_apellido": op.responsable_apellido or "",
         "responsable_email": op.responsable_email or "",
         "responsable_email_institucional": op.responsable_email_institucional or "",
-        "responsable_telefono": op.responsable_telefono or "",
+        # B10: el teléfono del encargado no es público; solo lo ven la organización e INJUV.
+        "responsable_telefono": (op.responsable_telefono or "") if con_telefono else "",
         "region": op.region_opor or (org.region if org else "") or "",
         "ciudad": op.ciudad_opor or (org.ciudad if org else "") or "",
         "comuna": op.comuna_opor or (org.comuna if org else "") or "",
@@ -290,11 +286,11 @@ def documento(
         "organizacion_id": d.organizacion_id,
     }
     if isinstance(d, BibliotecaDocumento):
+        data["motivo_rechazo"] = d.motivo_rechazo if d.estado == "rechazado" else None
         data["estado"] = d.estado
         data["tematica_id"] = d.tematica_id
     else:
         data["oportunidad_id"] = d.oportunidad_id
-        data["estado"] = d.estado or "pendiente"
         data["categoria"] = d.categoria
     if extra:
         data.update(extra)

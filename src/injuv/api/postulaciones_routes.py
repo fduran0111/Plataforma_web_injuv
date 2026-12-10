@@ -7,10 +7,10 @@ from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
-from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion
-from injuv.api.oportunidades_routes import ensure_can_manage, ensure_can_view
+from injuv.api.deps import CurrentUser, DbSession, es_admin_organizacion, require_voluntario
+from injuv.api.oportunidades_routes import _exigir_no_admin, ensure_can_manage, ensure_can_view
 from injuv.db.models import Oportunidad, Organizacion, Postulacion, ReporteResena, Usuario
 from injuv.schemas.postulaciones import (
     AsistenciaBody,
@@ -42,6 +42,11 @@ def _get(db: DbSession, postulacion_id: int) -> tuple[Postulacion, Oportunidad]:
 
 
 def _own(db: DbSession, postulacion_id: int, user: Usuario) -> tuple[Postulacion, Oportunidad]:
+    if user.rol != "user":
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Tu cuenta pertenece a una organización: su historial de voluntariado es de solo lectura",
+        )
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Esta postulación no es tuya")
@@ -53,7 +58,7 @@ def _managed(
 ) -> tuple[Postulacion, Oportunidad, Organizacion | None]:
     """`solo_admin_org`: acciones que no puede hacer un tutor (estado de la postulación y certificados)."""
     p, op = _get(db, postulacion_id)
-    return p, op, ensure_can_manage(db, op, user, solo_admin_org=solo_admin_org)
+    return p, op, ensure_can_manage(db, op, user, solo_admin_org=solo_admin_org, incluir_admin=False)
 
 
 def _touch_and_return(db: DbSession, p: Postulacion) -> dict[str, Any]:
@@ -75,6 +80,7 @@ def _exigir_fin_de_ciclo(p: Postulacion, op: Oportunidad, accion: str) -> None:
 
 @router.put("/{postulacion_id}/declinar")
 def declinar(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, _ = _own(db, postulacion_id, user)
     if p.estado == "No seleccionado":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "La organización ya cerró esta postulación")
@@ -84,6 +90,7 @@ def declinar(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str,
 
 @router.put("/{postulacion_id}/confirmacion")
 def confirmar_participacion(postulacion_id: int, body: ConfirmacionBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, _ = _own(db, postulacion_id, user)
     if p.estado != "Seleccionado":
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Solo puedes confirmar si fuiste seleccionado")
@@ -93,6 +100,7 @@ def confirmar_participacion(postulacion_id: int, body: ConfirmacionBody, db: DbS
 
 @router.put("/{postulacion_id}/resena-usuario")
 def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    require_voluntario(db, user)
     p, op = _own(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "evaluar el voluntariado")
     p.resena_usuario = body.resena.strip()
@@ -105,6 +113,7 @@ def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, 
 def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
+        _exigir_no_admin(user)
         ensure_can_view(db, op, user)
     return files.send(CERT_FOLDER, p.ruta_certificado_pdf, f"certificado_voluntariado_{p.id}.pdf")
 
@@ -116,6 +125,7 @@ def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser)
 def ficha_postulante(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Datos y certificados personales del postulante, para la organización dueña."""
     p, op = _get(db, postulacion_id)
+    _exigir_no_admin(user)
     ensure_can_view(db, op, user)
     return serializers.ficha_postulante(db.get(Usuario, p.usuario_id))
 
@@ -126,6 +136,7 @@ def certificado_personal_postulante(postulacion_id: int, tipo: str, db: DbSessio
     if tipo not in ("antecedentes", "inhabilidades"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tipo de certificado no válido")
     p, op = _get(db, postulacion_id)
+    _exigir_no_admin(user)
     ensure_can_view(db, op, user)
     u = db.get(Usuario, p.usuario_id)
     cert = next(
@@ -141,11 +152,23 @@ def cambiar_estado(
     body: EstadoPostulacionBody,
     db: DbSession,
     user: CurrentUser,
-    background: BackgroundTasks,
 ) -> dict[str, Any]:
     p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
     if p.estado == ESTADO_DECLINADA:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El voluntario declinó esta postulación")
+    if body.estado == "Seleccionado" and p.estado != "Seleccionado" and op.cupo_maximo:
+        seleccionados = db.scalar(
+            select(func.count(Postulacion.id)).where(
+                Postulacion.oportunidad_id == op.id,
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+        ) or 0
+        if seleccionados >= op.cupo_maximo:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Se alcanzó el cupo máximo de este voluntariado")
     de = mailer.remitente(org)
     anterior = p.estado
     p.estado = body.estado
@@ -166,7 +189,8 @@ def cambiar_estado(
             )
             db.commit()
             motivo = body.motivo_no_seleccion_otro or body.motivo_no_seleccion
-            background.add_task(mailer.notify_cambio_estado, u.email, u.nombre or "", op.titulo, body.estado, motivo, de)
+            # B1: el envío es sincrónico para informar si el correo de aviso salió de verdad.
+            data["correo_enviado"] = mailer.notify_cambio_estado(u.email, u.nombre or "", op.titulo, body.estado, motivo, de)
     return data
 
 
@@ -192,7 +216,12 @@ def asistencia(postulacion_id: int, body: AsistenciaBody, db: DbSession, user: C
         db.flush()
         total = db.scalar(
             select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0)).where(
-                Postulacion.usuario_id == p.usuario_id
+                Postulacion.usuario_id == p.usuario_id,
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
             )
         )
         u = db.get(Usuario, p.usuario_id)
@@ -205,17 +234,20 @@ def asistencia(postulacion_id: int, body: AsistenciaBody, db: DbSession, user: C
 def resena_org(postulacion_id: int, body: ResenaOrgBody, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op, _ = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "evaluar al voluntario")
+    # B8: solo la primera evaluación avisa al voluntario; una edición posterior no repite el aviso.
+    ya_evaluado = p.resena_org_sobre_voluntario is not None or p.calificacion_org is not None
     p.resena_org_sobre_voluntario = (body.resena or "").strip() or None
     p.calificacion_org = round(body.calificacion, 1) if body.calificacion is not None else None
     p.resena_org_publica = body.es_publica
-    notificaciones.notificar(
-        db,
-        p.usuario_id,
-        "pendiente_calificar",
-        "Tu voluntariado terminó",
-        f"La organización ya te evaluó en «{op.titulo}». Cuéntanos cómo fue tu experiencia",
-        "/perfil",
-    )
+    if not ya_evaluado:
+        notificaciones.notificar(
+            db,
+            p.usuario_id,
+            "pendiente_calificar",
+            "Tu voluntariado terminó",
+            f"La organización ya te evaluó en «{op.titulo}». Cuéntanos cómo fue tu experiencia",
+            "/perfil",
+        )
     return _touch_and_return(db, p)
 
 
@@ -264,7 +296,7 @@ async def subir_certificado(
     user: CurrentUser,
     certificado: UploadFile = File(...),
 ) -> dict[str, Any]:
-    p, op, _ = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, _ = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "subir el certificado")
     name, _, _ = await files.save_upload(certificado, CERT_FOLDER, f"certificado_{p.id}", {".pdf"}, 10)
     files.delete(CERT_FOLDER, p.ruta_certificado_pdf)
@@ -276,7 +308,7 @@ async def subir_certificado(
 @router.post("/{postulacion_id}/certificado/generar")
 def generar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Emite el certificado estándar INJUV con los datos de la postulación (sin subir un PDF a mano)."""
-    p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, org = _managed(db, postulacion_id, user)
     _exigir_fin_de_ciclo(p, op, "emitir el certificado")
     voluntario = db.get(Usuario, p.usuario_id)
     plantilla = files.leer_bytes("plantillas_certificado", org.certificado_plantilla) if org else None
@@ -302,16 +334,21 @@ def eliminar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) 
 
 
 @router.post("/{postulacion_id}/enviar-certificado")
-def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbSession, user: CurrentUser) -> dict[str, str]:
-    p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
+def enviar_certificado(
+    postulacion_id: int, body: EnviarCertificadoBody, db: DbSession, user: CurrentUser, background: BackgroundTasks
+) -> dict[str, str]:
+    p, op, org = _managed(db, postulacion_id, user)
     pdf = files.leer_bytes(CERT_FOLDER, p.ruta_certificado_pdf)
     if pdf is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "No hay certificado subido para esta postulación")
     u = db.get(Usuario, p.usuario_id)
-    destino = body.email or (u.email if u else None)
+    # Solo al correo registrado del voluntario: un destinatario distinto en el body se ignora.
+    destino = u.email if u else None
     if not mailer.is_configured():
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "El correo saliente no está configurado en el servidor")
-    ok = mailer.send_email(
+    # A7: el envío va en segundo plano; la ruta responde de inmediato.
+    background.add_task(
+        mailer.send_email,
         destino,
         f"Certificado de voluntariado - {op.titulo}",
         "Certificado de voluntariado",
@@ -321,9 +358,7 @@ def enviar_certificado(postulacion_id: int, body: EnviarCertificadoBody, db: DbS
         attachment=("certificado_voluntariado.pdf", pdf, "application/pdf"),
         de=mailer.remitente(org),
     )
-    if not ok:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "No se pudo enviar el correo")
-    return {"message": f"Certificado enviado a {destino}"}
+    return {"message": f"El certificado se está enviando a {destino}"}
 
 
 @router.post("/{postulacion_id}/correo")
@@ -348,6 +383,7 @@ def correo_postulante(postulacion_id: int, body: CorreoPostulanteBody, db: DbSes
 @router.get("/{postulacion_id}")
 def detalle(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op = _get(db, postulacion_id)
-    if p.usuario_id != user.id and not is_admin(user.rol):
+    if p.usuario_id != user.id:
+        _exigir_no_admin(user)
         ensure_can_view(db, op, user)
     return serializers.postulacion_para_usuario(p, op, db.get(Organizacion, op.organizacion_id))

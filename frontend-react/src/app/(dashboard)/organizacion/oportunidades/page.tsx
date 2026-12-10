@@ -67,8 +67,8 @@ function Contenido() {
   return (
     <>
       <PageHeader
-        title="Mis voluntariados"
-        description={esAdminOrg ? "Crea, edita y gestiona las convocatorias de tu organización." : "Voluntariados en los que eres tutor."}
+        title="Voluntariados de la organización"
+        description={esAdminOrg ? "Crea, edita y gestiona las convocatorias de tu organización." : "Voluntariados de tu organización."}
         actions={
           esAdminOrg && (
             <Button onClick={() => setForm({ open: true, op: null })}>
@@ -107,7 +107,7 @@ function Contenido() {
           {lista.map((op) => {
             const gestiona = puedeGestionarOportunidad(user, op);
             const aCargo = !!user && (op.encargados_ids ?? []).includes(user.id);
-            const tutorea = puedeTutorear(user, op);
+            const tutorea = op.puede_gestionar ?? puedeTutorear(user, op);
             return (
             <Card key={op.id} className="p-5 sm:p-6">
               <div className="flex flex-wrap items-start justify-between gap-4">

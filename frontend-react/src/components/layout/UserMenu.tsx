@@ -2,7 +2,6 @@
 
 import { Building2, ChevronDown, HeartHandshake, LayoutDashboard, LogOut, Shield, User } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui";
 import { fileUrl } from "@/lib/api";
@@ -12,7 +11,6 @@ import { useAuth } from "@/providers/AuthProvider";
 
 export default function UserMenu() {
   const { user, logout } = useAuth();
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -27,7 +25,7 @@ export default function UserMenu() {
   const name = fullName(user);
   const links = [
     { href: "/perfil", label: "Mi perfil", icon: User, show: true },
-    { href: "/perfil/voluntariados", label: "Mis voluntariados", icon: HeartHandshake, show: true },
+    { href: "/perfil/voluntariados", label: "Mis voluntariados", icon: HeartHandshake, show: user.rol === "user" && !user.organizacion },
     { href: "/organizacion", label: "Panel de organización", icon: Building2, show: !!user.organizacion },
     { href: "/admin", label: "Administración", icon: Shield, show: user.rol === "admin" },
   ].filter((l) => l.show);
@@ -73,8 +71,8 @@ export default function UserMenu() {
               type="button"
               onClick={() => {
                 logout();
-                setOpen(false);
-                router.push("/");
+                // Navegación completa: evita la carrera con RequireAuth montado en la página actual.
+                window.location.assign("/");
               }}
               className="mt-1 flex w-full items-center gap-2.5 rounded-lg border-t border-border px-3 py-2 text-sm text-red-600 hover:bg-red-50"
             >

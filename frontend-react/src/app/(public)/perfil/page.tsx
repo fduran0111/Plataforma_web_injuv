@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Award, Building2, Download, FileCheck2, HeartHandshake, Mail, MapPin, Pencil, Phone, Star } from "lucide-react";
+import { ArrowLeft, ArrowRight, Award, Building2, CheckCircle2, Clock, Download, FileCheck2, HeartHandshake, Mail, MapPin, Pencil, Phone, Star, XCircle } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
@@ -9,10 +9,12 @@ import DatosTab from "@/components/perfil/DatosTab";
 import DocumentosTab from "@/components/perfil/DocumentosTab";
 import { Avatar, Badge, Button, Card, Spinner, Stars } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
+import { useDescarga } from "@/hooks/useDescarga";
 import { downloadFile, fileUrl } from "@/lib/api";
 import { ROL_LABEL } from "@/lib/constants";
 import { formatDate, formatNumber, fullName } from "@/lib/format";
-import type { CertificadoPersonal, PostulacionUsuario, Usuario } from "@/lib/types";
+import type { CertificadoPersonal, PostulacionUsuario, Solicitud, Usuario } from "@/lib/types";
+import { useToast } from "@/providers/ToastProvider";
 
 type Modo = "perfil" | "datos" | "documentos";
 
@@ -59,6 +61,7 @@ function CertificadosPanel({
   postulaciones: PostulacionUsuario[];
   onGestionar: () => void;
 }) {
+  const descargar = useDescarga();
   const certsOp = postulaciones.filter((p) => p.tiene_certificado);
   return (
     <Card className="p-6">
@@ -73,7 +76,7 @@ function CertificadosPanel({
           <div key={c.tipo} className="rounded-xl border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-medium text-fg">{TIPO_CERT[c.tipo]}</h4>
-              <Button size="sm" variant="ghost" onClick={() => downloadFile(`/usuarios/me/certificados/${c.tipo}`, `${c.tipo}.pdf`)} aria-label="Descargar">
+              <Button size="sm" variant="ghost" onClick={() => descargar(`/usuarios/me/certificados/${c.tipo}`, `${c.tipo}.pdf`)} aria-label="Descargar">
                 <Download className="h-4 w-4" />
               </Button>
             </div>
@@ -87,7 +90,7 @@ function CertificadosPanel({
           <div key={p.id} className="rounded-xl border border-border p-3">
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-sm font-medium text-fg">Participación: {p.oportunidad_titulo}</h4>
-              <Button size="sm" variant="ghost" onClick={() => downloadFile(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")} aria-label="Descargar">
+              <Button size="sm" variant="ghost" onClick={() => descargar(`/postulaciones/${p.id}/certificado`, "certificado_voluntariado.pdf")} aria-label="Descargar">
                 <Download className="h-4 w-4" />
               </Button>
             </div>
@@ -105,15 +108,67 @@ function CertificadosPanel({
   );
 }
 
+const ESTADO_SOLICITUD = {
+  pendiente: { icon: Clock, tone: "amber" as const, label: "En revisión", mensaje: "Un administrador está revisando los datos. Te avisaremos por correo cuando tengamos respuesta." },
+  aprobada: { icon: CheckCircle2, tone: "green" as const, label: "Aprobada", mensaje: "Tu organización fue aprobada. Ya puedes administrarla desde el panel." },
+  rechazada: { icon: XCircle, tone: "red" as const, label: "Rechazada", mensaje: "Tu solicitud no fue aprobada. Puedes corregir los datos y enviar una nueva." },
+};
+
+/** Estado de la solicitud de organización: visible en el perfil sin buscarla en otra página. */
+function SolicitudBanner() {
+  const { data, loading } = useApi<Solicitud[]>("/organizaciones/solicitudes/mia");
+  if (loading && !data) return null;
+  const s = data?.[0];
+  // Solo se muestra a quien ya envió una solicitud: el llamado a registrar una organización
+  // vive en la página pública de Organizaciones, no en el perfil de todos los voluntarios.
+  if (!s) return null;
+  const e = ESTADO_SOLICITUD[s.estado];
+  const Icon = e.icon;
+  return (
+    <Link href="/perfil/solicitud-organizacion" className="group block">
+      <Card className="p-5 transition-all group-hover:border-brand/40 sm:p-6">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Badge tone={e.tone}>
+            <Icon className="h-3.5 w-3.5" /> Solicitud de organización {e.label.toLowerCase()}
+          </Badge>
+          <span className="text-sm text-fg-muted">Enviada el {formatDate(s.created_at)}</span>
+          <ArrowRight className="ml-auto h-4 w-4 text-brand transition-transform group-hover:translate-x-1" aria-hidden />
+        </div>
+        <p className="mt-2 font-semibold text-fg">«{s.nombre}»</p>
+        <p className="mt-1 text-sm text-fg-muted">{e.mensaje}</p>
+        {s.comentario_revision && (
+          <p className="mt-2 rounded-lg bg-page p-3 text-sm text-fg-secondary">Comentario del equipo: {s.comentario_revision}</p>
+        )}
+      </Card>
+    </Link>
+  );
+}
+
 function Perfil({ user }: { user: Usuario }) {
   const params = useSearchParams();
   const inicial = params.get("tab") === "documentos" ? "documentos" : params.get("tab") === "datos" ? "datos" : "perfil";
   const [modo, setModo] = useState<Modo>(inicial);
+  const [descargando, setDescargando] = useState(false);
+  const toast = useToast();
+  async function descargarCV() {
+    setDescargando(true);
+    try {
+      await downloadFile("/usuarios/me/cv-social", "cv_social_voluntario.pdf");
+    } catch {
+      toast("No se pudo descargar tu CV Social. Inténtalo de nuevo.", "error");
+    } finally {
+      setDescargando(false);
+    }
+  }
+  const esVoluntario = user.rol === "user" && !user.organizacion;
+  // El historial se lee para cualquier cuenta: una cuenta de organización conserva en solo
+  // lectura sus postulaciones y certificados anteriores, aunque ya no pueda postular.
   const { data: postulaciones, loading } = useApi<PostulacionUsuario[]>("/usuarios/me/postulaciones");
 
   const ubicacion = [user.comuna, user.ciudad, user.region].filter(Boolean).join(", ");
   const edadUsuario = edad(user.fecha_nacimiento);
   const lista = postulaciones ?? [];
+  const tieneHistorial = esVoluntario || lista.length > 0;
   const proyectos = lista.filter((p) => p.estado === "Seleccionado").length;
   const certificados = lista.filter((p) => p.tiene_certificado).length + user.certificados_personales.length;
 
@@ -169,6 +224,11 @@ function Perfil({ user }: { user: Usuario }) {
                   </span>
                 )}
               </div>
+              {tieneHistorial && (
+                <Button variant="outline" className="mt-4" loading={descargando} onClick={descargarCV}>
+                  <Download aria-hidden className="h-4 w-4" /> Descargar CV Social
+                </Button>
+              )}
             </div>
           </div>
         </section>
@@ -176,6 +236,7 @@ function Perfil({ user }: { user: Usuario }) {
         <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Columna izquierda */}
         <section className="space-y-6 lg:col-span-2">
+          {!user.organizacion && <SolicitudBanner />}
           <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-fg">Información de contacto</h2>
             <div className="space-y-2 text-fg-secondary">
@@ -202,26 +263,7 @@ function Perfil({ user }: { user: Usuario }) {
             </Card>
           )}
 
-          {user.habilidades.length > 0 && (
-            <Card className="p-6">
-              <h2 className="mb-4 text-xl font-semibold text-fg">Habilidades</h2>
-              <div className="space-y-3">
-                {user.habilidades.map((h, i) => (
-                  <div key={`${h.nombre}-${i}`}>
-                    <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                      <span className="font-medium text-fg">{h.nombre}</span>
-                      <span className="text-xs tabular-nums text-fg-muted">{h.nivel}%</span>
-                    </div>
-                    <div className="h-2 overflow-hidden rounded-full bg-page">
-                      <div className="h-full rounded-full bg-brand" style={{ width: `${h.nivel}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          <Link href="/perfil/voluntariados" className="group block">
+          {esVoluntario && <Link href="/perfil/voluntariados" className="group block">
             <Card className="flex items-center gap-4 p-5 transition-all group-hover:-translate-y-0.5 group-hover:border-brand/40 group-hover:shadow-lg sm:p-6">
               <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand">
                 <HeartHandshake className="h-6 w-6" />
@@ -240,19 +282,19 @@ function Perfil({ user }: { user: Usuario }) {
                 Ver mis voluntariados <ArrowRight className="h-4 w-4" />
               </span>
             </Card>
-          </Link>
+          </Link>}
 
-          <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 flex items-center gap-2 text-xl font-semibold text-fg">
               <Star className="h-5 w-5 text-ambar" /> Reseñas y referencias
             </h2>
             {loading && !postulaciones ? <Spinner /> : <Resenas postulaciones={lista} />}
-          </Card>
+          </Card>}
         </section>
 
         {/* Columna derecha */}
         <aside className="space-y-6">
-          <Card className="p-6">
+          {tieneHistorial && <Card className="p-6">
             <h2 className="mb-4 text-xl font-semibold text-fg">Estadísticas de voluntariado</h2>
             <div className="grid grid-cols-3 gap-3">
               <div className="rounded-xl bg-brand-soft p-4 text-center">
@@ -268,7 +310,7 @@ function Perfil({ user }: { user: Usuario }) {
                 <div className="mt-1 text-xs text-amber-800">Certificados</div>
               </div>
             </div>
-          </Card>
+          </Card>}
 
           <CertificadosPanel user={user} postulaciones={lista} onGestionar={() => setModo("documentos")} />
         </aside>

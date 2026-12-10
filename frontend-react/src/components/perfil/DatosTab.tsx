@@ -1,12 +1,11 @@
 "use client";
 
-import { Camera, Plus, Trash2 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { Camera, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Alert, Avatar, Button, Card, Field, Input, Modal, PasswordInput, Select, Textarea } from "@/components/ui";
 import UbicacionFields from "@/components/UbicacionFields";
 import RecortarFoto from "@/components/perfil/RecortarFoto";
-import { apiFetch, fileUrl } from "@/lib/api";
+import { apiFetch, AUTH_TOKEN_STORAGE_KEY, fileUrl, storeToken } from "@/lib/api";
 import { fullName } from "@/lib/format";
 import type { Usuario } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
@@ -17,7 +16,6 @@ const SEXOS = ["Femenino", "Masculino", "Otro", "Prefiero no decir"];
 export default function DatosTab({ user }: { user: Usuario }) {
   const { setUser, logout } = useAuth();
   const toast = useToast();
-  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [form, setForm] = useState({ ...user });
   const [saving, setSaving] = useState(false);
@@ -26,11 +24,14 @@ export default function DatosTab({ user }: { user: Usuario }) {
   const [password, setPassword] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailPassword, setEmailPassword] = useState("");
+  const [pass, setPass] = useState({ actual: "", nueva: "", repetir: "" });
+  const [passSaving, setPassSaving] = useState(false);
+  const [passError, setPassError] = useState<string | null>(null);
+  const cambiaEmail = form.email.trim().toLowerCase() !== user.email.toLowerCase();
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
-  const setHabilidad = (i: number, patch: Partial<{ nombre: string; nivel: number }>) =>
-    setForm((f) => ({ ...f, habilidades: f.habilidades.map((h, j) => (j === i ? { ...h, ...patch } : h)) }));
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
@@ -50,18 +51,40 @@ export default function DatosTab({ user }: { user: Usuario }) {
           sexo: form.sexo || null,
           fecha_nacimiento: form.fecha_nacimiento || null,
           acerca_de: form.acerca_de || null,
-          habilidades: form.habilidades
-            .filter((h) => h.nombre.trim())
-            .slice(0, 10)
-            .map((h) => ({ nombre: h.nombre.trim().slice(0, 60), nivel: Math.max(0, Math.min(100, Math.round(h.nivel || 0))) })),
+          password_actual: cambiaEmail ? emailPassword : null,
         },
       });
       setUser(updated);
+      setEmailPassword("");
       toast("Datos guardados");
     } catch (err) {
       setError((err as Error).message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function cambiarPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPassError(null);
+    if (pass.nueva !== pass.repetir) {
+      setPassError("Las contraseñas nuevas no coinciden");
+      return;
+    }
+    setPassSaving(true);
+    try {
+      // El backend revoca las sesiones anteriores y devuelve un token nuevo para esta.
+      const res = await apiFetch<{ message: string; access_token?: string }>("/auth/password", {
+        method: "PUT",
+        body: { password_actual: pass.actual, password_nueva: pass.nueva },
+      });
+      if (res.access_token) storeToken(res.access_token, !!window.localStorage.getItem(AUTH_TOKEN_STORAGE_KEY));
+      toast("Contraseña actualizada");
+      setPass({ actual: "", nueva: "", repetir: "" });
+    } catch (err) {
+      setPassError((err as Error).message);
+    } finally {
+      setPassSaving(false);
     }
   }
 
@@ -111,7 +134,7 @@ export default function DatosTab({ user }: { user: Usuario }) {
     try {
       await apiFetch("/usuarios/me", { method: "DELETE", body: { password } });
       logout();
-      router.replace("/");
+      window.location.assign("/");
     } catch (err) {
       toast((err as Error).message, "error");
       setDeleting(false);
@@ -153,6 +176,19 @@ export default function DatosTab({ user }: { user: Usuario }) {
             <Field label="Correo electrónico" required>
               {(id) => <Input id={id} type="email" required value={form.email} onChange={set("email")} />}
             </Field>
+            {cambiaEmail && (
+              <Field label="Contraseña actual" required hint="La pedimos para confirmar el cambio de correo">
+                {(id) => (
+                  <PasswordInput
+                    id={id}
+                    required
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                    autoComplete="current-password"
+                  />
+                )}
+              </Field>
+            )}
             <Field label="Teléfono">
               {(id) => <Input id={id} type="tel" value={form.telefono} onChange={set("telefono")} placeholder="+56 9 ..." />}
             </Field>
@@ -182,54 +218,6 @@ export default function DatosTab({ user }: { user: Usuario }) {
               </Field>
             </div>
             <div className="sm:col-span-2">
-              <Field label="Habilidades">
-                {() => (
-                  <div className="space-y-3">
-                    {form.habilidades.map((h, i) => (
-                      <div key={i} className="flex items-center gap-3">
-                        <Input
-                          value={h.nombre}
-                          maxLength={60}
-                          placeholder="Ej. Primeros auxilios"
-                          onChange={(e) => setHabilidad(i, { nombre: e.target.value })}
-                        />
-                        <input
-                          type="range"
-                          min={0}
-                          max={100}
-                          step={5}
-                          value={h.nivel}
-                          onChange={(e) => setHabilidad(i, { nivel: Number(e.target.value) })}
-                          className="w-32 shrink-0 accent-brand"
-                          aria-label={`Nivel de ${h.nombre || "habilidad"}`}
-                        />
-                        <span className="w-10 shrink-0 text-right text-xs tabular-nums text-fg-muted">{h.nivel}%</span>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          aria-label="Quitar habilidad"
-                          onClick={() => setForm((f) => ({ ...f, habilidades: f.habilidades.filter((_, j) => j !== i) }))}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ))}
-                    {form.habilidades.length < 10 && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setForm((f) => ({ ...f, habilidades: [...f.habilidades, { nombre: "", nivel: 50 }] }))}
-                      >
-                        <Plus className="h-4 w-4" /> Agregar habilidad
-                      </Button>
-                    )}
-                  </div>
-                )}
-              </Field>
-            </div>
-            <div className="sm:col-span-2">
               <Button type="submit" loading={saving}>
                 Guardar cambios
               </Button>
@@ -237,8 +225,56 @@ export default function DatosTab({ user }: { user: Usuario }) {
           </form>
         </Card>
 
-        <Card className="border-red-200 p-6 sm:p-8">
-          <h2 className="font-semibold text-red-700">Zona de riesgo</h2>
+        <Card className="p-6 sm:p-8">
+          <h2 className="font-semibold text-fg">Cambiar contraseña</h2>
+          <p className="mt-1 text-sm text-fg-muted">Al cambiarla se cerrarán tus otras sesiones activas.</p>
+          <form onSubmit={cambiarPassword} className="mt-5 grid gap-4 sm:grid-cols-3">
+            {passError && <Alert className="sm:col-span-3">{passError}</Alert>}
+            <Field label="Contraseña actual" required>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  value={pass.actual}
+                  onChange={(e) => setPass((f) => ({ ...f, actual: e.target.value }))}
+                  autoComplete="current-password"
+                />
+              )}
+            </Field>
+            <Field label="Contraseña nueva" required hint="Mínimo 8 caracteres">
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.nueva}
+                  onChange={(e) => setPass((f) => ({ ...f, nueva: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
+            </Field>
+            <Field label="Repite la contraseña" required>
+              {(id) => (
+                <PasswordInput
+                  id={id}
+                  required
+                  minLength={8}
+                  value={pass.repetir}
+                  onChange={(e) => setPass((f) => ({ ...f, repetir: e.target.value }))}
+                  autoComplete="new-password"
+                />
+              )}
+            </Field>
+            <div className="sm:col-span-3">
+              <Button type="submit" loading={passSaving}>
+                Actualizar contraseña
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card className="border-red-300 after:bg-red-50 p-6 sm:p-8">
+          <h2 className="font-semibold text-red-800">Zona de riesgo</h2>
           <p className="mt-1 text-sm text-fg-muted">Eliminar tu cuenta borra tu perfil, postulaciones y certificados. Esta acción no se puede deshacer.</p>
           <Button variant="danger" size="sm" className="mt-4" onClick={() => setDeleteOpen(true)}>
             Eliminar mi cuenta

@@ -133,11 +133,24 @@ def notify_postulacion_creada(
     )
 
 
+def notify_solicitud_recibida(email: str | None, nombre: str, organizacion: str) -> None:
+    send_email(
+        email,
+        "Solicitud de organización recibida - INJUV",
+        "¡Recibimos tu solicitud!",
+        f"<p>Hola <strong>{html.escape(nombre or 'equipo')}</strong>,</p>"
+        f"<p>Recibimos la solicitud para registrar <strong>«{html.escape(organizacion)}»</strong> en la "
+        "Plataforma Nacional de Voluntariado. El equipo INJUV la revisará y te avisaremos por correo "
+        "cuando sea aprobada o rechazada.</p>"
+        "<p>Mientras tanto, puedes ver su estado en tu perfil.</p>",
+    )
+
+
 def notify_cambio_estado(
     email: str | None, nombre: str, oportunidad: str, estado: str, motivo: str | None, de: Remitente | None = None
-) -> None:
+) -> bool:
     extra = f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>" if motivo else ""
-    send_email(
+    return send_email(
         email,
         f"Actualización de tu postulación: {estado}",
         "Actualización de tu postulación",
@@ -178,6 +191,35 @@ def notify_cambio_fechas(
     )
 
 
+def notify_revision_biblioteca(
+    email: str | None, nombre: str, documento: str, aprobado: bool, motivo: str | None = None
+) -> None:
+    """Correo a la organización cuando INJUV aprueba o rechaza un aporte a la Biblioteca."""
+    if aprobado:
+        send_email(
+            email,
+            "Tu material fue publicado en la Biblioteca",
+            "Material aprobado en Biblioteca",
+            f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+            f"<p>INJUV revisó y aprobó <strong>«{html.escape(documento)}»</strong>: "
+            "ya está disponible para el público en la Biblioteca de la plataforma.</p>",
+            "#10b981",
+        )
+        return
+    extra = f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>" if motivo else ""
+    send_email(
+        email,
+        "Tu material fue rechazado en la Biblioteca",
+        "Material rechazado en Biblioteca",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>INJUV revisó <strong>«{html.escape(documento)}»</strong> y decidió no publicarlo "
+        "en la Biblioteca.</p>"
+        f"{extra}"
+        "<p>Puedes corregir el documento y enviarlo nuevamente a revisión desde el panel de tu organización.</p>",
+        "#ef4444",
+    )
+
+
 def notify_oportunidad_cerrada(email: str | None, nombre: str, oportunidad: str, de: Remitente | None = None) -> None:
     send_email(
         email,
@@ -187,6 +229,40 @@ def notify_oportunidad_cerrada(email: str | None, nombre: str, oportunidad: str,
         f"<p>La oportunidad <strong>{html.escape(oportunidad)}</strong> cerró su convocatoria. "
         "Revisa el estado de tu postulación en tu perfil.</p>",
         "#6b7280",
+        de=de,
+    )
+
+
+def notify_voluntariado_eliminado(
+    email: str | None, nombre: str, oportunidad: str, motivo: str, de: Remitente | None = None
+) -> None:
+    send_email(
+        email,
+        "Un voluntariado de tu organización fue eliminado",
+        "El INJUV eliminó un voluntariado",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>El equipo INJUV eliminó el voluntariado <strong>«{html.escape(oportunidad)}»</strong> "
+        "de tu organización, junto con sus postulaciones asociadas.</p>"
+        f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>"
+        "<p>Si tienes dudas, puedes responder a este correo.</p>",
+        "#ef4444",
+        de=de,
+    )
+
+
+def notify_organizacion_eliminada(
+    email: str | None, nombre: str, organizacion: str, motivo: str, de: Remitente | None = None
+) -> None:
+    send_email(
+        email,
+        "Tu organización fue eliminada de la plataforma",
+        "El INJUV eliminó tu organización",
+        f"<p>Hola <strong>{html.escape(nombre)}</strong>,</p>"
+        f"<p>El equipo INJUV eliminó la organización <strong>«{html.escape(organizacion)}»</strong> "
+        "de la plataforma, junto con sus voluntariados y postulaciones. Tu cuenta sigue activa como voluntario.</p>"
+        f"<p><strong>Motivo:</strong> {html.escape(motivo)}</p>"
+        "<p>Si consideras que es un error, puedes responder a este correo.</p>",
+        "#ef4444",
         de=de,
     )
 

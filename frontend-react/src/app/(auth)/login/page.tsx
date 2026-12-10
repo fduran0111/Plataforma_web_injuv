@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { Alert, Button, Checkbox, Field, Input, PasswordInput } from "@/components/ui";
-import { useAuth } from "@/providers/AuthProvider";
+import { destinoTrasLogin, useAuth } from "@/providers/AuthProvider";
 
 function LoginForm() {
   const { login, user, loading } = useAuth();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const next = searchParams.get("next");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
@@ -16,16 +18,16 @@ function LoginForm() {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!loading && user) router.replace("/");
-  }, [loading, user, router]);
+    if (!loading && user) router.replace(destinoTrasLogin(user, next));
+  }, [loading, user, router, next]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
-      await login(email.trim(), password, remember);
-      router.replace("/");
+      const sesion = await login(email.trim(), password, remember);
+      router.replace(destinoTrasLogin(sesion, next));
     } catch (err) {
       setError((err as Error).message);
       setSubmitting(false);
@@ -53,6 +55,9 @@ function LoginForm() {
       </Field>
       <div className="flex items-center justify-between gap-3">
         <Checkbox label="Mantener sesión iniciada" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+        <Link href="/recuperar" className="text-sm font-medium text-brand underline-offset-4 hover:underline">
+          ¿Olvidaste tu contraseña?
+        </Link>
       </div>
       <Button type="submit" size="lg" className="w-full" loading={submitting}>
         Iniciar sesión
@@ -73,7 +78,9 @@ export default function LoginPage() {
         </span>
       </h1>
       <p className="hero-sigue mt-4 text-fg-secondary">Ingresa para postular y seguir tus voluntariados.</p>
-      <LoginForm />
+      <Suspense>
+        <LoginForm />
+      </Suspense>
       <p className="hero-sigue mt-6 text-center text-sm text-fg-muted">
         ¿No tienes cuenta?{" "}
         <Link href="/registro" className="font-semibold text-brand underline-offset-4 hover:underline">

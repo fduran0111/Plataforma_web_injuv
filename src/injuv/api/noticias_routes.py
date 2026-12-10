@@ -103,13 +103,14 @@ async def crear(
     foco_y: int | None = Form(None, ge=0, le=100),
 ) -> dict[str, Any]:
     now = datetime.now()
+    estado_final = _validar_estado(estado, principal)
     n = Noticia(
         titulo=titulo.strip(),
         contenido=contenido.strip(),
         resumen=resumen.strip() or None,
-        estado=_validar_estado(estado, principal),
+        estado=estado_final,
         autor_id=admin.id,
-        fecha_publicacion=now,
+        fecha_publicacion=now if estado_final == "activa" else None,
         created_at=now,
         updated_at=now,
     )
@@ -139,7 +140,11 @@ async def actualizar(
     n = _get(db, noticia_id)
     n.titulo, n.contenido = titulo.strip(), contenido.strip()
     n.resumen = resumen.strip() or None
+    estaba_activa = n.estado == "activa"
     n.estado = _validar_estado(estado, principal)
+    if n.estado == "activa" and not estaba_activa:
+        # B7: la fecha de publicación es la de activación, no la de creación del borrador.
+        n.fecha_publicacion = datetime.now()
     anterior = n.imagen_noticia
     if imagen and imagen.filename:
         n.imagen_noticia, _, _ = await files.save_upload(imagen, IMG_FOLDER, "noticia", files.IMAGE_EXTS, 5)

@@ -4,10 +4,11 @@ from __future__ import annotations
 import csv
 import html
 import io
+from calendar import monthrange
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import extract, func, or_, select
@@ -26,7 +27,7 @@ from injuv.db.models import (
     SolicitudOrganizacion,
     Usuario,
 )
-from injuv.services import mailer, notificaciones, serializers
+from injuv.services import mailer, notificaciones, reportes_excel, serializers
 from injuv.services.cuentas import eliminar_organizacion, eliminar_usuario
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -57,53 +58,134 @@ def resumen_estadisticas(db: DbSession) -> dict[str, int]:
         "oportunidades_cerradas": count(Oportunidad, Oportunidad.estado == "cerrada"),
         "postulaciones": count(Postulacion),
         "seleccionados": count(Postulacion, Postulacion.estado == "Seleccionado"),
-        "horas_voluntariado": int(db.scalar(select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0))) or 0),
+        # Solo horas de postulaciones "Seleccionado" sin rechazo de participación.
+        "horas_voluntariado": int(db.scalar(
+            select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0)).where(
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+        ) or 0),
         "noticias": count(Noticia, Noticia.estado == "activa"),
         "documentos_biblioteca": count(BibliotecaDocumento),
         "documentos_academia": count(AcademiaDocumento),
-        "academia_pendientes": count(AcademiaDocumento, AcademiaDocumento.estado == "pendiente"),
         "biblioteca_pendientes": count(BibliotecaDocumento, BibliotecaDocumento.estado == "pendiente"),
         "solicitudes_pendientes": count(SolicitudOrganizacion, SolicitudOrganizacion.estado == "pendiente"),
     }
 
 
-def _serie_mensual(db: DbSession, column, anio: int) -> list[dict[str, Any]]:
-    rows = dict(
-        db.execute(
-            select(extract("month", column), func.count())
-            .where(extract("year", column) == anio)
-            .group_by(extract("month", column))
+def _periodo(column, anio: int, mes: int | None) -> list:
+    return [extract("year", column) == anio, *([extract("month", column) == mes] if mes else [])]
+
+
+def _serie(db: DbSession, column, anio: int, mes: int | None, *where) -> list[dict[str, Any]]:
+    """Cantidad por mes del año o, si se pide un mes, por día de ese mes."""
+    unidad = extract("day" if mes else "month", column)
+    rows = {
+        int(k): int(n)
+        for k, n in db.execute(
+            select(unidad, func.count()).where(*_periodo(column, anio, mes), *where).group_by(unidad)
         ).all()
-    )
-    return [{"label": MESES[m - 1], "cantidad": int(rows.get(m, 0))} for m in range(1, 13)]
+    }
+    if mes:
+        return [{"label": str(d), "cantidad": rows.get(d, 0)} for d in range(1, monthrange(anio, mes)[1] + 1)]
+    return [{"label": MESES[m - 1], "cantidad": rows.get(m, 0)} for m in range(1, 13)]
 
 
 @router.get("/estadisticas")
-def estadisticas(db: DbSession, _: AdminUser, anio: int | None = None) -> dict[str, Any]:
+def estadisticas(
+    db: DbSession,
+    _: AdminUser,
+    anio: int | None = None,
+    mes: int | None = Query(None, ge=1, le=12),
+    region: str | None = None,
+    organizacion_id: int | None = None,
+) -> dict[str, Any]:
+    """`resumen` son totales acumulados sin filtros. El resto cuenta registros creados en `anio`
+    (o solo en `mes`, y entonces las series van por día), acotados a la región y la organización pedidas."""
     anio = anio or datetime.now().year
+    region = (region or "").strip() or None
+    org = db.get(Organizacion, organizacion_id) if organizacion_id else None
+    if organizacion_id and not org:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Organización no encontrada")
+    # Un voluntariado pertenece a la región de su ubicación principal.
+    filtro_op = [Oportunidad.region_opor == region] if region else []
+    if org:
+        filtro_op.append(Oportunidad.organizacion_id == org.id)
+    filtro_post = [Postulacion.oportunidad_id.in_(select(Oportunidad.id).where(*filtro_op))] if filtro_op else []
+    op_del_anio = [*_periodo(Oportunidad.created_at, anio, mes), *filtro_op]
     area = func.coalesce(func.nullif(Oportunidad.tipo_de_voluntariado, ""), "Sin área")
-    por_area = db.execute(select(area, func.count()).group_by(area).order_by(func.count().desc())).all()
+    por_area = db.execute(
+        select(area, func.count()).where(*op_del_anio).group_by(area).order_by(func.count().desc())
+    ).all()
     estado_post = func.coalesce(Postulacion.estado, "Sin estado")
     por_estado_post = db.execute(
-        select(estado_post, func.count()).group_by(estado_post).order_by(func.count().desc())
+        select(estado_post, func.count())
+        .where(*_periodo(Postulacion.created_at, anio, mes), *filtro_post)
+        .group_by(estado_post)
+        .order_by(func.count().desc())
     ).all()
+    # Por id: dos organizaciones con el mismo nombre no se suman entre sí.
     top_orgs = db.execute(
         select(Organizacion.nombre, func.count(Oportunidad.id))
         .join(Oportunidad, Oportunidad.organizacion_id == Organizacion.id)
-        .group_by(Organizacion.nombre)
-        .order_by(func.count(Oportunidad.id).desc())
+        .where(*op_del_anio)
+        .group_by(Organizacion.id, Organizacion.nombre)
+        .order_by(func.count(Oportunidad.id).desc(), Organizacion.id)
         .limit(8)
     ).all()
+    # Años navegables: el actual y los que tienen algún registro en las tres series mensuales.
+    con_registro = set()
+    for col in (Usuario.created_at, Oportunidad.created_at, Postulacion.created_at):
+        con_registro |= {
+            int(y) for y, in db.execute(select(extract("year", col)).where(col.is_not(None)).distinct())
+        }
+    anios = sorted(con_registro | {anio}, reverse=True)
     return {
         "resumen": resumen_estadisticas(db),
         "anio": anio,
-        "usuarios_por_mes": _serie_mensual(db, Usuario.created_at, anio),
-        "oportunidades_por_mes": _serie_mensual(db, Oportunidad.created_at, anio),
-        "postulaciones_por_mes": _serie_mensual(db, Postulacion.created_at, anio),
+        "anios": anios,
+        "mes": mes,
+        "filtros": {"region": region, "organizacion": org.nombre if org else None},
+        # Un usuario no pertenece a una organización: con ese filtro la serie no aplica.
+        # Con `mes`, las tres series son por día aunque mantengan el nombre.
+        "usuarios_por_mes": None if org else _serie(
+            db, Usuario.created_at, anio, mes, *([Usuario.region == region] if region else [])
+        ),
+        "oportunidades_por_mes": _serie(db, Oportunidad.created_at, anio, mes, *filtro_op),
+        "postulaciones_por_mes": _serie(db, Postulacion.created_at, anio, mes, *filtro_post),
         "oportunidades_por_area": [{"label": a, "cantidad": n} for a, n in por_area],
         "postulaciones_por_estado": [{"label": e, "cantidad": n} for e, n in por_estado_post],
         "oportunidades_por_organizacion": [{"label": o or "Sin nombre", "cantidad": n} for o, n in top_orgs],
     }
+
+
+@router.get("/estadisticas/exportar")
+def exportar_estadisticas(
+    db: DbSession,
+    admin: AdminUser,
+    anio: int | None = None,
+    mes: int | None = Query(None, ge=1, le=12),
+    region: str | None = None,
+    organizacion_id: int | None = None,
+) -> Response:
+    """Excel con las mismas cifras del panel para el período y los filtros pedidos."""
+    datos = estadisticas(db, admin, anio, mes, region, organizacion_id)
+    periodo = f"{datos['anio']}_{mes:02d}" if mes else str(datos["anio"])
+    return _excel(reportes_excel.generar_excel(datos), f"estadisticas_injuv_{periodo}")
+
+
+def _excel(contenido: bytes, nombre: str) -> Response:
+    return Response(
+        contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="{nombre}_{datetime.now():%Y%m%d}.xlsx"',
+            "Cache-Control": "private, no-store",
+        },
+    )
 
 
 # ---------- Usuarios ----------
@@ -150,15 +232,20 @@ def usuarios(
 
 @router.get("/usuarios/exportar")
 def exportar_usuarios(db: DbSession, _: AdminUser) -> StreamingResponse:
+    def celda(v: object) -> object:
+        # B4: las celdas que empiezan con =, +, - o @ se escapan para que Excel no
+        # las interprete como fórmulas (inyección de fórmulas al exportar).
+        return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@") else v
+
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
     writer.writerow(["ID", "Nombre", "Apellido", "Email", "RUT", "Rol", "Teléfono", "Región", "Comuna", "Horas", "Registro"])
     for u in db.scalars(select(Usuario).order_by(Usuario.id)):
-        writer.writerow([
+        writer.writerow([celda(v) for v in [
             u.id, u.nombre or "", u.apellido or "", u.email or "", u.rut or "", u.rol or "user",
             u.telefono or "", u.region or "", u.comuna or "", u.hora_voluntariado or 0,
             u.created_at.strftime("%Y-%m-%d") if u.created_at else "",
-        ])
+        ]])
     content = "\ufeff" + buffer.getvalue()
     return StreamingResponse(
         iter([content]),
@@ -217,21 +304,36 @@ def borrar_usuario(user_id: int, db: DbSession, admin: AdminUser) -> None:
 # ---------- Organizaciones y oportunidades ----------
 
 
-@router.get("/organizaciones")
-def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
+def _organizaciones_con_admin(db: DbSession, region: str | None = None) -> list[tuple[Organizacion, int, Usuario | None]]:
     counts = (
         select(Oportunidad.organizacion_id, func.count(Oportunidad.id).label("n"))
         .group_by(Oportunidad.organizacion_id)
         .subquery()
     )
-    rows = db.execute(
+    stmt = (
         select(Organizacion, func.coalesce(counts.c.n, 0), Usuario)
         .outerjoin(counts, counts.c.organizacion_id == Organizacion.id)
         .outerjoin(Usuario, Usuario.id == Organizacion.id_usuario_org)
         .order_by(Organizacion.nombre)
-    ).all()
+    )
+    if region:
+        stmt = stmt.where(Organizacion.region == region)
+    return [tuple(row) for row in db.execute(stmt).all()]
+
+
+@router.get("/organizaciones/exportar")
+def exportar_organizaciones(db: DbSession, _: AdminUser, region: str | None = None) -> Response:
+    region = (region or "").strip() or None
+    return _excel(
+        reportes_excel.generar_excel_organizaciones(_organizaciones_con_admin(db, region), region),
+        "organizaciones_injuv",
+    )
+
+
+@router.get("/organizaciones")
+def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
     result = []
-    for org, n, admin in rows:
+    for org, n, admin in _organizaciones_con_admin(db):
         data = serializers.organizacion(org, n)
         data["admin_nombre"] = serializers.nombre_completo(admin) if admin else None
         data["admin_email"] = admin.email if admin else None
@@ -240,13 +342,28 @@ def organizaciones(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
 
 
 @router.delete("/organizaciones/{org_id}", status_code=status.HTTP_204_NO_CONTENT)
-def borrar_organizacion(org_id: int, db: DbSession, _: AdminUser) -> None:
+def borrar_organizacion(
+    org_id: int, db: DbSession, _: AdminUser, background: BackgroundTasks, motivo: str | None = None
+) -> None:
     org = db.get(Organizacion, org_id)
     if not org:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Organización no encontrada")
-    if org.id_usuario_org:
-        admin = db.get(Usuario, org.id_usuario_org)
-        if admin and admin.rol == "organizacion":
+    motivo_limpio = (motivo or "").strip()
+    if not motivo_limpio:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Indica el motivo de la eliminación")
+    admin = db.get(Usuario, org.id_usuario_org) if org.id_usuario_org else None
+    if admin:
+        nombre = f"{admin.nombre or ''} {admin.apellido or ''}".strip()
+        background.add_task(mailer.notify_organizacion_eliminada, admin.email, nombre, org.nombre, motivo_limpio)
+        notificaciones.notificar(
+            db,
+            admin.id,
+            "organizacion_eliminada",
+            "El INJUV eliminó tu organización",
+            f"«{org.nombre}» fue eliminada de la plataforma. Motivo: {motivo_limpio}",
+            "/perfil",
+        )
+        if admin.rol == "organizacion":
             admin.rol = "user"
     eliminar_organizacion(db, org)
     db.commit()
@@ -267,7 +384,9 @@ def solicitudes(db: DbSession, _: AdminUser, estado: str | None = None) -> list[
 
 
 @router.patch("/solicitudes/{solicitud_id}")
-def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser) -> dict[str, Any]:
+def revisar_solicitud(
+    solicitud_id: int, body: RevisionBody, db: DbSession, admin: AdminUser, background: BackgroundTasks
+) -> dict[str, Any]:
     s = db.get(SolicitudOrganizacion, solicitud_id)
     if not s:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Solicitud no encontrada")
@@ -305,7 +424,25 @@ def revisar_solicitud(solicitud_id: int, body: RevisionBody, db: DbSession, admi
     s.comentario_revision = body.comentario
     s.revisado_por_admin_id = admin.id
     s.reviewed_at = datetime.now()
+    # M14: el solicitante se entera por notificación in-app y por correo (con el comentario).
+    aprobada = body.estado == "aprobada"
+    comentario = (body.comentario or "").strip()
+    titulo = "Solicitud de organización aprobada" if aprobada else "Solicitud de organización rechazada"
+    texto = f"Tu solicitud para «{s.nombre}» fue {body.estado}." + (f" Comentario del equipo: {comentario}" if comentario else "")
+    notificaciones.notificar(db, solicitante.id, "solicitud_organizacion", titulo, texto, "/perfil/solicitud-organizacion")
     db.commit()
+    background.add_task(
+        mailer.send_email,
+        solicitante.email,
+        titulo,
+        titulo,
+        f"<p>Hola <strong>{html.escape(solicitante.nombre or '')}</strong>,</p>"
+        f"<p>Tu solicitud para registrar <strong>«{html.escape(s.nombre)}»</strong> en la plataforma fue "
+        f"<strong>{body.estado}</strong>.</p>"
+        + (f"<p><strong>Comentario del equipo:</strong> {html.escape(comentario)}</p>" if comentario else "")
+        + ("<p>Ya puedes ingresar y publicar tus voluntariados.</p>" if aprobada else ""),
+        "#1a7f4b" if aprobada else "#c0392b",
+    )
     return serializers.solicitud(s, solicitante, admin)
 
 
@@ -329,6 +466,7 @@ def resenas(db: DbSession, _: AdminUser) -> list[dict[str, Any]]:
             "organizacion_id": org_id,
             "organizacion_nombre": org or "",
             "usuario_nombre": serializers.nombre_completo(u),
+            "usuario_email": (u.email if u else "") or "",
         }
         for p, titulo, org_id, org, u in rows
     ]

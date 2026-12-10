@@ -7,12 +7,6 @@ export type CertificadoPersonal = {
   subido_en: string;
 };
 
-export type HabilidadUsuario = {
-  nombre: string;
-  /** Nivel declarado, 0–100. */
-  nivel: number;
-};
-
 export type Usuario = {
   id: number;
   nombre: string;
@@ -27,7 +21,6 @@ export type Usuario = {
   fecha_nacimiento: string | null;
   rol: Rol;
   acerca_de: string;
-  habilidades: HabilidadUsuario[];
   horas_voluntariado: number;
   tiene_foto: boolean;
   foto_version: string | null;
@@ -91,6 +84,8 @@ export type Oportunidad = {
   num_postulaciones: number;
   created_at: string | null;
   mi_postulacion?: { id: number; estado: string; estado_confirmacion?: string | null } | null;
+  /** Solo en GET /oportunidades/mias: si la cuenta puede gestionar ese voluntariado. */
+  puede_gestionar?: boolean;
 };
 
 export type Asistencia = "SI" | "No" | "No aplica";
@@ -105,6 +100,9 @@ export type PostulacionBase = {
   motivo_no_seleccion_otro: string;
   asistencia_capacitacion: Asistencia;
   asistencia_actividad: Asistencia;
+  /** Solo lectura: días con asistencia registrada dentro del período (lo toma la app). */
+  dias_asistidos?: number;
+  dias_con_lista?: number;
   horas_voluntariado: number;
   tiene_certificado: boolean;
   /** Respuestas a las preguntas de la convocatoria: { idPregunta: respuesta }. */
@@ -228,6 +226,8 @@ export type Noticia = {
 };
 
 export type Documento = {
+  oportunidad_titulo?: string | null;
+  motivo_rechazo?: string | null;
   oportunidad_id?: number | null;
   id: number;
   seccion: "biblioteca" | "academia";
@@ -275,7 +275,14 @@ export type Serie = { label: string; cantidad: number }[];
 export type EstadisticasAdmin = {
   resumen: Record<string, number>;
   anio: number;
-  usuarios_por_mes: Serie;
+  /** El año actual más los años que tienen registros, de más nuevo a más antiguo. */
+  anios: number[];
+  /** Mes pedido (1-12). Con mes, las tres series `*_por_mes` traen un valor por día. */
+  mes: number | null;
+  /** Filtros aplicados a todo salvo `resumen` (nombre de la región y de la organización). */
+  filtros: { region: string | null; organizacion: string | null };
+  /** `null` al filtrar por organización: los usuarios no pertenecen a una. */
+  usuarios_por_mes: Serie | null;
   oportunidades_por_mes: Serie;
   postulaciones_por_mes: Serie;
   oportunidades_por_area: Serie;
@@ -304,6 +311,7 @@ export type ResenaAdmin = PostulacionBase & {
   organizacion_id: number | null;
   organizacion_nombre: string;
   usuario_nombre: string;
+  usuario_email: string;
   reportes: { id: number; motivo: string; detalle: string | null; reportado_por_nombre: string; created_at: string }[];
 };
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import EmailStr, BaseModel, Field
 
 EstadoPostulacion = Literal[
     "Pendiente de revisión",
@@ -57,7 +57,7 @@ class ReporteResenaBody(BaseModel):
 
 
 class EnviarCertificadoBody(BaseModel):
-    email: str | None = None
+    email: EmailStr | None = None
 
 
 class CorreoPostulanteBody(BaseModel):

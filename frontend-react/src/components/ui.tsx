@@ -10,26 +10,30 @@ import { cn, initials } from "@/lib/format";
 
 /* ---------- Botones ---------- */
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "outline";
+// Acciones principales (aprobar, guardar, descargar): azul institucional.
+// Secundarias: neutras. Rechazar/eliminar: danger o danger-soft.
+// Button, LinkButton y buttonClass comparten el estilo, incluso dentro de portales.
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-soft" | "outline";
 type ButtonSize = "sm" | "md" | "lg";
 
-const SOLID = "boton-solido border-[1.5px] border-tinta";
+const SOLID = "boton-solido border border-tinta/15";
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary: `${SOLID} bg-brand text-white hover:bg-brand-dark`,
   secondary: `${SOLID} bg-papel-strong text-tinta hover:bg-papel`,
   outline: `${SOLID} bg-surface text-tinta hover:bg-papel`,
   ghost: "text-fg-secondary hover:bg-tinta/8 hover:text-fg",
   danger: `${SOLID} bg-brand-red text-white hover:bg-[#c41f26]`,
+  "danger-soft": `${SOLID} bg-surface text-brand-red hover:bg-brand-red/10`,
 };
 const BUTTON_SIZES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3.5 text-sm gap-1.5",
-  md: "h-10 px-5 text-sm gap-2",
+  sm: "h-10 max-sm:min-h-11 px-3.5 text-sm gap-1.5",
+  md: "h-11 px-5 text-sm gap-2",
   lg: "h-12 px-7 text-base gap-2",
 };
 
 export function buttonClass(variant: ButtonVariant = "primary", size: ButtonSize = "md", extra?: string) {
   return cn(
-    "inline-flex items-center justify-center whitespace-nowrap rounded-md font-semibold tracking-[0.01em] transition-[background-color,color,transform] duration-200 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ambar",
+    "inline-flex items-center justify-center whitespace-nowrap rounded-[10px] font-semibold tracking-[0.01em] transition-[background-color,color,transform,box-shadow] duration-150 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand",
     BUTTON_VARIANTS[variant],
     BUTTON_SIZES[size],
     extra,
@@ -50,6 +54,7 @@ export function Button({
       type="button"
       className={buttonClass(variant, size, className)}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       {...props}
     >
       {loading && <Loader2 className="h-4 w-4 animate-spin" />}

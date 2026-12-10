@@ -4,6 +4,7 @@ import { Armchair, ArrowLeft, CalendarDays, Mail, MapPin, Send, Target, Users } 
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import AsistenciaPanel from "@/components/organizacion/AsistenciaPanel";
 import PostulanteCard from "@/components/organizacion/PostulanteCard";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, Input, Modal, Select, Spinner, Tabs, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
@@ -21,6 +22,7 @@ export default function PostulantesPage() {
   const { user } = useAuth();
   const op = useApi<Oportunidad>(`/oportunidades/${id}`);
   const postulantes = useApi<Postulante[]>(`/oportunidades/${id}/postulaciones`);
+  const [tab, setTab] = useState<"postulantes" | "asistencia">("postulantes");
   const [estadoFiltro, setEstadoFiltro] = useState("todos");
   // Filtro por respuesta a una pregunta de la convocatoria: {idPregunta: valor elegido}
   const [filtroPregunta, setFiltroPregunta] = useState<Record<string, string>>({});
@@ -31,10 +33,7 @@ export default function PostulantesPage() {
   const [sending, setSending] = useState(false);
 
   const preguntasFiltrables = (op.data?.preguntas ?? []).filter((q) => q.tipo !== "texto");
-  // Los tutores/encargados postulan como cualquier usuario, pero no cuentan como postulantes:
-  // se muestran en una sección aparte al final.
-  const voluntarios = (postulantes.data ?? []).filter((p) => !p.es_encargado);
-  const encargados = (postulantes.data ?? []).filter((p) => p.es_encargado);
+  const voluntarios = postulantes.data ?? [];
   const lista = voluntarios.filter(
     (p) =>
       (estadoFiltro === "todos" || p.estado === estadoFiltro) &&
@@ -46,11 +45,11 @@ export default function PostulantesPage() {
     e.preventDefault();
     setSending(true);
     try {
-      const res = await apiFetch<{ enviados: number; total: number }>(`/oportunidades/${id}/correo-masivo`, {
+      const res = await apiFetch<{ total: number }>(`/oportunidades/${id}/correo-masivo`, {
         method: "POST",
         body: { asunto, mensaje, filtro_estado: destinatarios },
       });
-      toast(`Correo enviado a ${res.enviados} de ${res.total} postulantes`);
+      toast(`Enviando correo a ${res.total} postulantes`);
       setCorreoOpen(false);
       setAsunto("");
       setMensaje("");
@@ -68,11 +67,12 @@ export default function PostulantesPage() {
   const gestiona = puedeGestionarOportunidad(user, o);
   const soloLectura = !puedeTutorear(user, o);
   const modo = gestiona ? "gestion" : soloLectura ? "lectura" : "tutor";
+  const seleccionados = voluntarios.filter((p) => p.estado === "Seleccionado" && p.estado_confirmacion !== "No confirmado");
 
   return (
     <>
       <Link href="/organizacion/oportunidades" className="inline-flex items-center gap-1.5 text-sm font-medium text-fg-muted hover:text-fg">
-        <ArrowLeft className="h-4 w-4" /> Mis voluntariados
+        <ArrowLeft className="h-4 w-4" /> Voluntariados de la organización
       </Link>
       <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
         <div>
@@ -122,7 +122,7 @@ export default function PostulantesPage() {
 
       {soloLectura && (
         <Alert tone="blue" className="mt-4">
-          Estás viendo este voluntariado en <strong>modo lectura</strong>. Solo sus tutores y el administrador de la organización pueden registrar asistencia y horas.
+          Estás viendo este voluntariado en <strong>modo lectura</strong>. Solo el tutor del voluntariado o un administrador de la organización puede hacer esto.
         </Alert>
       )}
       {modo === "tutor" && (
@@ -132,6 +132,25 @@ export default function PostulantesPage() {
       )}
 
       <div className="mt-6">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: "postulantes", label: "Postulantes", count: voluntarios.length },
+            { value: "asistencia", label: "Asistencia", count: seleccionados.length },
+          ]}
+        />
+      </div>
+
+      {tab === "asistencia" && (
+        <div className="mt-6">
+          <AsistenciaPanel o={o} seleccionados={seleccionados} escribe={puedeTutorear(user, o)} />
+        </div>
+      )}
+
+      {tab === "postulantes" && (
+        <>
+      <div className="mt-4">
         <Tabs
           value={estadoFiltro}
           onChange={setEstadoFiltro}
@@ -174,15 +193,7 @@ export default function PostulantesPage() {
           lista.map((p) => <PostulanteCard key={p.id} p={p} oportunidadTitulo={o.titulo} preguntas={o.preguntas} modo={modo} onChanged={(next) => postulantes.setData((prev) => (prev ?? []).map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />)
         )}
       </div>
-
-      {encargados.length > 0 && (
-        <div className="mt-8">
-          <h2 className="text-sm font-semibold text-fg">Tutores que postularon ({encargados.length})</h2>
-          <p className="mt-1 text-xs text-fg-muted">Son encargados de este voluntariado: su postulación no cuenta en los totales de arriba.</p>
-          <div className="mt-3 space-y-4">
-            {encargados.map((p) => <PostulanteCard key={p.id} p={p} oportunidadTitulo={o.titulo} preguntas={o.preguntas} modo={modo} onChanged={(next) => postulantes.setData((prev) => (prev ?? []).map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />)}
-          </div>
-        </div>
+        </>
       )}
 
       <Modal

@@ -1,8 +1,12 @@
 """Aplicación FastAPI (rutas HTTP). El punto de entrada del servidor está en `main.py` en la raíz."""
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -40,10 +44,34 @@ def _parse_cors_origins(raw: str) -> list[str]:
     return out
 
 
+async def _mantenimiento_periodico() -> None:
+    """M4: corre el barrido al arrancar y luego cada INTERVALO_MANTENIMIENTO. Un error
+    solo se registra: la tarea nunca debe tumbar el servidor."""
+    while True:
+        try:
+            await asyncio.to_thread(oportunidades_routes.barrido_mantenimiento)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Error en el barrido de mantenimiento")
+        await asyncio.sleep(oportunidades_routes.INTERVALO_MANTENIMIENTO)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # Una sola tarea por proceso (en Render hay una instancia).
+    tarea = asyncio.create_task(_mantenimiento_periodico())
+    yield
+    tarea.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await tarea
+
+
 app = FastAPI(
     title="INJUV API",
     description="Backend de la plataforma de voluntariado INJUV",
     version="0.1.0",
+    lifespan=_lifespan,
 )
 
 _cors_origins = _parse_cors_origins(
@@ -61,7 +89,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Total-Count"],
+    expose_headers=["X-Total-Count", "Content-Disposition"],
 )
 
 for module in (
@@ -87,18 +115,15 @@ def health() -> dict[str, str]:
 
 
 @app.get("/db/health", tags=["Base de datos"])
-def db_health() -> dict[str, object]:
+def db_health() -> dict[str, bool]:
+    """B3: responde solo ok/error sin exponer host ni nombre de la base."""
     if not is_database_configured():
-        return {"postgresql": "no_configurada"}
+        return {"ok": False}
     try:
         engine = get_engine()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        url = engine.url
-        return {
-            "postgresql": "ok",
-            "connection": {"host": url.host, "port": url.port, "database": url.database},
-        }
-    except Exception as exc:
+        return {"ok": True}
+    except Exception:
         logger.exception("Fallo al conectar con PostgreSQL")
-        return {"postgresql": "error", "detail": type(exc).__name__}
+        return {"ok": False}

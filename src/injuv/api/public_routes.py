@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from injuv.api.deps import DbSession
 from injuv.db.models import Oportunidad, Organizacion, PortadaConfig, Postulacion, Usuario
@@ -19,7 +19,16 @@ def estadisticas(db: DbSession) -> dict[str, int]:
         "voluntarios": db.scalar(select(func.count()).select_from(Usuario).where(func.coalesce(Usuario.rol, "user") == "user")) or 0,
         "organizaciones": db.scalar(select(func.count()).select_from(Organizacion)) or 0,
         "oportunidades": db.scalar(select(func.count()).select_from(Oportunidad)) or 0,
-        "horas": int(db.scalar(select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0))) or 0),
+        # Solo horas de postulaciones "Seleccionado" sin rechazo de participación.
+        "horas": int(db.scalar(
+            select(func.coalesce(func.sum(Postulacion.horas_voluntariado), 0)).where(
+                Postulacion.estado == "Seleccionado",
+                or_(
+                    Postulacion.estado_confirmacion.is_(None),
+                    Postulacion.estado_confirmacion != "No confirmado",
+                ),
+            )
+        ) or 0),
     }
 
 

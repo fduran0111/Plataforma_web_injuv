@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Mail, Phone, User } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, CheckCircle2, Mail, User } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
@@ -109,21 +109,24 @@ export default function OportunidadDetailPage() {
   }
 
   function renderAction() {
-    if (op!.mi_postulacion)
+    if (op!.mi_postulacion) {
+      const mp = op!.mi_postulacion;
+      const retirada = mp.estado === "Declinada por usuario" || (mp.estado === "Seleccionado" && mp.estado_confirmacion === "No confirmado");
       return (
         <div className="space-y-3">
-          <Alert tone="green" className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4" /> Ya postulaste a este voluntariado
+          <Alert tone={retirada ? "amber" : "green"} className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4" /> {retirada ? "Te retiraste de este voluntariado. Retirarse es definitivo." : "Ya postulaste a este voluntariado"}
           </Alert>
           <div className="flex items-center justify-between text-sm">
             <span className="text-fg-muted">Estado</span>
             <Badge tone={ESTADO_POSTULACION_TONE[op!.mi_postulacion.estado] ?? "neutral"}>{op!.mi_postulacion.estado}</Badge>
           </div>
-          <LinkButton href="/perfil?tab=postulaciones" variant="outline" className="w-full">
-            Ver mis postulaciones
+          <LinkButton href="/perfil/voluntariados" variant="outline" className="w-full">
+            Ver mis voluntariados
           </LinkButton>
         </div>
       );
+    }
     if (!abierta) return <Alert tone="amber">Este voluntariado ya no recibe postulaciones.</Alert>;
     if (!user)
       return (
@@ -139,6 +142,8 @@ export default function OportunidadDetailPage() {
           </p>
         </div>
       );
+    if (user.organizacion)
+      return <Alert tone="blue">Las cuentas de organización no pueden postular a voluntariados.</Alert>;
     if (user.rol !== "user")
       return <Alert tone="blue">Solo las cuentas de voluntario pueden postular a voluntariados.</Alert>;
     return (
@@ -259,7 +264,7 @@ export default function OportunidadDetailPage() {
             )}
           </Card>
 
-          {(responsable || op.responsable_email || op.responsable_telefono) && (
+          {(responsable || op.responsable_email || op.responsable_email_institucional) && (
             <Card className="p-6">
               <h2 className="text-h3 text-fg">Contacto</h2>
               <div className="mt-4 space-y-3 text-sm text-fg-secondary">
@@ -271,11 +276,6 @@ export default function OportunidadDetailPage() {
                 {(op.responsable_email_institucional || op.responsable_email) && (
                   <a href={`mailto:${op.responsable_email_institucional || op.responsable_email}`} className="flex items-center gap-2.5 break-all transition-colors hover:text-brand">
                     <Mail className="h-4 w-4 shrink-0 text-fg-muted" /> {op.responsable_email_institucional || op.responsable_email}
-                  </a>
-                )}
-                {op.responsable_telefono && (
-                  <a href={`tel:${op.responsable_telefono}`} className="flex items-center gap-2.5 transition-colors hover:text-brand">
-                    <Phone className="h-4 w-4 text-fg-muted" /> {op.responsable_telefono}
                   </a>
                 )}
               </div>
@@ -398,6 +398,10 @@ function PostularModal({
                                 const next = elegidas.includes(op) ? elegidas.filter((x) => x !== op) : [...elegidas, op];
                                 responder(q.id, opciones.filter((o) => next.includes(o)).join("\n"));
                               }}
+                              onClick={() => {
+                                // Opcional: clic en la opción ya elegida la deselecciona (queda en blanco).
+                                if (!varias && !q.obligatoria && respuestas[q.id] === op) responder(q.id, "");
+                              }}
                             />
                           ))}
                         </div>
@@ -421,12 +425,14 @@ function OpcionRespuesta({
   label,
   checked,
   onChange,
+  onClick,
 }: {
   tipo: "radio" | "checkbox";
   name: string;
   label: string;
   checked: boolean;
   onChange: () => void;
+  onClick?: () => void;
 }) {
   return (
     <label
@@ -436,7 +442,7 @@ function OpcionRespuesta({
         checked ? "border-tinta bg-brand-soft text-fg" : "border-tinta/20 bg-surface text-fg-secondary hover:border-tinta/50 hover:text-fg",
       )}
     >
-      <input type={tipo} name={name} checked={checked} onChange={onChange} className="sr-only" />
+      <input type={tipo} name={name} checked={checked} onChange={onChange} onClick={onClick} className="sr-only" />
       <span
         aria-hidden
         className={cn(

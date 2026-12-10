@@ -54,7 +54,8 @@ def _detalle_certificado(p: Postulacion, op: Oportunidad, org: Organizacion | No
         "titulo": (op.titulo or "").strip(),
         "organizacion": org.nombre if org else "",
         "fechas": _fecha_rango(op),
-        "horas": p.horas_voluntariado,
+        # Horas de la postulación si existen; si no, las del voluntariado.
+        "horas": p.horas_voluntariado or op.horas_voluntariado,
         "emitido": emitido,
     }
 

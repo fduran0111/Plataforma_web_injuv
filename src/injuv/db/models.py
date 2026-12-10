@@ -30,6 +30,7 @@ class Usuario(Base):
     sexo: Mapped[str | None] = mapped_column(String(100))
     fecha_nacimiento: Mapped[date | None] = mapped_column(Date)
     password_hash: Mapped[str | None] = mapped_column(String(255))
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime)
     rol: Mapped[str | None] = mapped_column(String(100))
     hora_voluntariado: Mapped[int | None] = mapped_column(Integer)
     certificado_voluntariado: Mapped[Any] = mapped_column(JSONB)
@@ -143,6 +144,8 @@ class Postulacion(Base):
     asistencia_actividad: Mapped[str | None] = mapped_column(String(20))
     tiene_certificado: Mapped[bool | None] = mapped_column(Boolean)
     ruta_certificado_pdf: Mapped[str | None] = mapped_column(Text)
+    # Marca de "ya se avisó" cuando el certificado automático no se emitió por asistencia.
+    aviso_certificado_asistencia: Mapped[datetime | None] = mapped_column(DateTime)
     # Respuestas a las preguntas de la convocatoria: {"<id pregunta>": "respuesta"} (solo las ve la organización).
     respuestas: Mapped[Any] = mapped_column(JSONB, default=dict)
     # Reseña y nota de la organización sobre el voluntario
@@ -198,6 +201,7 @@ class BibliotecaTematica(Base):
 class BibliotecaDocumento(Base):
     __tablename__ = "biblioteca_documentos"
 
+    motivo_rechazo: Mapped[str | None] = mapped_column(String(500))
     estado: Mapped[str] = mapped_column(String(20), default="pendiente")
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -308,3 +312,18 @@ class ForoMensaje(Base):
     texto: Mapped[str] = mapped_column(Text)
     fijado: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now)
+
+
+class TokenRestablecimiento(Base):
+    """Enlace de restablecimiento de contraseña de un solo uso
+    (migrations/019_recuperar_password_sesiones.sql). Solo se guarda el hash sha256 del token."""
+
+    __tablename__ = "tokens_restablecimiento"
+
+    # Sin ForeignKey a usuarios: en Neon usuarios.id no tiene PK/UNIQUE (ver migration 019).
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(Integer)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    expira_en: Mapped[datetime] = mapped_column(DateTime)
+    usado_en: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime | None] = mapped_column(DateTime, default=datetime.now)
