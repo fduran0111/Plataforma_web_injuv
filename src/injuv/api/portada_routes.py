@@ -170,7 +170,7 @@ def resenas_admin(db: DbSession, _: AdminUser) -> dict[str, Any]:
     cfg = db.get(PortadaConfig, 1)
     rows = db.execute(resenas_svc.consulta_publicas()).all()
     elegibles = {row[0].id for row in rows}
-    ids = [pid for pid in (cfg.resenas_ids or []) if pid in elegibles] if cfg else []
+    ids = [pid for pid in (cfg.resenas_ids or []) if pid in elegibles][:5] if cfg else []
     return {"seleccionadas": ids, "resenas": [resenas_svc.a_dict(row) for row in rows]}
 
 

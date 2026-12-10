@@ -61,4 +61,4 @@ class PortadaOrdenBody(BaseModel):
 
 
 class PortadaResenasBody(BaseModel):
-    ids: list[int] = Field(default_factory=list, max_length=11)
+    ids: list[int] = Field(default_factory=list, max_length=5)
