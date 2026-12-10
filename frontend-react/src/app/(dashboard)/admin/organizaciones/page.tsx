@@ -3,7 +3,7 @@
 import { Building2, Download, ExternalLink, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, PageHeader, Select, Spinner, Stars } from "@/components/ui";
+import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, PageHeader, Select, Spinner, Stars, Textarea } from "@/components/ui";
 import FilasAnimadas from "@/components/admin/FilasAnimadas";
 import { useApi } from "@/hooks/useApi";
 import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
@@ -17,6 +17,7 @@ export default function AdminOrganizacionesPage() {
   const { data, loading, error, reload } = useApi<Organizacion[]>("/admin/organizaciones");
   const [q, setQ] = useState("");
   const [deleting, setDeleting] = useState<Organizacion | null>(null);
+  const [motivo, setMotivo] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [region, setRegion] = useState("");
@@ -41,11 +42,16 @@ export default function AdminOrganizacionesPage() {
 
   async function eliminar() {
     if (!deleting) return;
+    if (!motivo.trim()) {
+      toast("Indica el motivo de la eliminación; se enviará por correo al administrador de la organización.", "error");
+      return;
+    }
     setBusy(true);
     try {
-      await apiFetch(`/admin/organizaciones/${deleting.id}`, { method: "DELETE" });
-      toast("Organización eliminada");
+      await apiFetch(`/admin/organizaciones/${deleting.id}?motivo=${encodeURIComponent(motivo.trim())}`, { method: "DELETE" });
+      toast("Organización eliminada; se avisó a su administrador");
       setDeleting(null);
+      setMotivo("");
       reload();
     } catch (e) {
       toast((e as Error).message, "error");
@@ -116,7 +122,7 @@ export default function AdminOrganizacionesPage() {
       )}
       <ConfirmModal
         open={!!deleting}
-        onClose={() => setDeleting(null)}
+        onClose={() => { setDeleting(null); setMotivo(""); }}
         onConfirm={eliminar}
         loading={busy}
         danger
@@ -125,7 +131,19 @@ export default function AdminOrganizacionesPage() {
         message={
           <>
             Vas a eliminar <strong>{deleting?.nombre}</strong> junto con sus voluntariados y postulaciones asociadas. El administrador de la organización
-            volverá a ser voluntario. Esta acción no se puede deshacer.
+            volverá a ser voluntario y recibirá el motivo por correo. Esta acción no se puede deshacer.
+            <span className="mt-4 block">
+              <label htmlFor="motivo-eliminacion" className="mb-1 block text-sm font-semibold text-fg">
+                Motivo <span aria-hidden className="text-red-600">*</span>
+              </label>
+              <Textarea
+                id="motivo-eliminacion"
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder="Ej.: organización duplicada, incumple las reglas…"
+                className="min-h-20"
+              />
+            </span>
           </>
         }
       />

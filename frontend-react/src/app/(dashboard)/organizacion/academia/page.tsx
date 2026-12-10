@@ -4,7 +4,8 @@ import { CalendarDays, Download, GraduationCap, Pencil, Plus, Trash2 } from "luc
 import { useRef, useState } from "react";
 import { Alert, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
-import { apiFetch, downloadFile } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch } from "@/lib/api";
 import { CATEGORIAS_ACADEMIA } from "@/lib/constants";
 import { formatBytes, formatDate } from "@/lib/format";
 import { esAdminOrganizacion } from "@/lib/permisos";
@@ -17,6 +18,7 @@ type DocForm = { id: number | null; oportunidad: string; nombre_archivo: string;
 const EMPTY: DocForm = { id: null, oportunidad: "", nombre_archivo: "", descripcion: "", categoria: "guias_manuales", fecha_creacion: "" };
 
 export default function AcademiaOrgPage() {
+  const descargar = useDescarga();
   const toast = useToast();
   const { user } = useAuth();
   const esAdminOrg = esAdminOrganizacion(user);
@@ -116,7 +118,7 @@ export default function AcademiaOrgPage() {
               {[formatDate(d.fecha_edicion || d.created_at), formatBytes(d.archivo_tamano_bytes)].filter(Boolean).join(" · ")}
             </p>
             <div className="mt-4 flex gap-2 border-t border-border pt-4">
-              <Button size="sm" variant="secondary" onClick={() => downloadFile(`/repositorio/academia/${d.id}/descargar`, d.nombre_archivo)}>
+              <Button size="sm" variant="secondary" onClick={() => descargar(`/repositorio/academia/${d.id}/descargar`, d.nombre_archivo)}>
                 <Download className="h-4 w-4" /> Descargar
               </Button>
               {esAdminOrg && (

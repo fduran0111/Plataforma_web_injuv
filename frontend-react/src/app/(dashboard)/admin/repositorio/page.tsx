@@ -4,7 +4,8 @@ import { BookOpen, Check, Clock3, Download, FileText, GraduationCap, Plus, Searc
 import { useRef, useState } from "react";
 import { Alert, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Field, Input, Modal, PageHeader, Select, Spinner, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
-import { apiFetch, downloadFile } from "@/lib/api";
+import { useDescarga } from "@/hooks/useDescarga";
+import { apiFetch } from "@/lib/api";
 import { CATEGORIAS_ACADEMIA, ESTADO_DOC_LABEL, ESTADO_DOC_TONE } from "@/lib/constants";
 import { formatBytes, formatDate } from "@/lib/format";
 import type { Documento, Tematica } from "@/lib/types";
@@ -41,6 +42,7 @@ function DocRow({ doc, actions, review }: { doc: Documento; actions: React.React
 }
 
 export default function AdminRepositorioPage() {
+  const descargar = useDescarga();
   const toast = useToast();
   const { data, loading, error, reload } = useApi<Repo>("/admin/repositorio");
   const tematicas = useApi<Tematica[]>("/biblioteca/tematicas");
@@ -78,7 +80,7 @@ export default function AdminRepositorioPage() {
   // Academia es de solo lectura para INJUV: se puede descargar, pero no borrar.
   const accionesDoc = (d: Documento) => (
     <>
-      <Button size="sm" variant="secondary" className="min-h-10" aria-label={`Descargar ${d.nombre_archivo}`} onClick={() => downloadFile(`/repositorio/${d.seccion}/${d.id}/descargar`, d.nombre_archivo)}>
+      <Button size="sm" variant="secondary" className="min-h-10" aria-label={`Descargar ${d.nombre_archivo}`} onClick={() => descargar(`/repositorio/${d.seccion}/${d.id}/descargar`, d.nombre_archivo)}>
         <Download className="h-4 w-4" /> Descargar
       </Button>
       {d.seccion === "biblioteca" && (
@@ -245,10 +247,10 @@ export default function AdminRepositorioPage() {
                       <Clock3 className="size-4" /> Decidir publicación
                     </span>
                     <span className="flex flex-wrap gap-2 sm:ml-auto">
-                      <Button size="sm" variant="success" className="min-h-10 px-5" loading={busy} onClick={() => setEstado(d, "aprobado")}>
+                      <Button size="sm" loading={busy} onClick={() => setEstado(d, "aprobado")}>
                         <Check className="h-4 w-4" /> Aprobar
                       </Button>
-                      <Button size="sm" variant="danger-soft" className="min-h-10 px-5" disabled={busy} onClick={() => { setRechazo(d); setMotivo(""); }}>
+                      <Button size="sm" variant="danger-soft" disabled={busy} onClick={() => { setRechazo(d); setMotivo(""); }}>
                         <X className="h-4 w-4" /> Rechazar
                       </Button>
                     </span>
