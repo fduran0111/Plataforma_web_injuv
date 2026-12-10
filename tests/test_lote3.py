@@ -189,3 +189,19 @@ class Lote3Test(TestCase):
     def test_admin_injuv_sigue_pudiendo_publicar_en_el_foro(self):
         r = self.client.post("/oportunidades/2/foro", json={"canal": "chat", "texto": "hola"}, headers=self.auth[7])
         self.assertEqual(r.status_code, 201)
+
+    def test_admin_dueno_de_la_organizacion_si_gestiona_sus_postulantes(self):
+        # El INJUV publicando con su propia organización: ahí el admin actúa como admin de esa org.
+        self.db.add(Organizacion(
+            id=9, nombre="INJUV", id_usuario_org=7, email_contacto="injuv@o.cl", descripcion="x",
+            redes_sociales=[], documentos_legales=[], certificacion=[],
+        ))
+        self.db.add(Oportunidad(id=9, organizacion_id=9, titulo="Propia", descripcion="x",
+                                estado="activa", encargados_ids=[], ubicaciones=[], preguntas=[]))
+        self.db.commit()
+        p = self._postulacion(3, 9, "Pendiente de revisión")
+        r = self.client.get("/oportunidades/9/postulaciones", headers=self.auth[7])
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(len(r.json()), 1)
+        r = self.client.get(f"/postulaciones/{p.id}", headers=self.auth[7])
+        self.assertEqual(r.status_code, 200, r.text)

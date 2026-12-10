@@ -113,7 +113,7 @@ def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, 
 def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
-        _exigir_no_admin(user)
+        _exigir_no_admin(db, op, user)
         ensure_can_view(db, op, user)
     return files.send(CERT_FOLDER, p.ruta_certificado_pdf, f"certificado_voluntariado_{p.id}.pdf")
 
@@ -125,7 +125,7 @@ def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser)
 def ficha_postulante(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Datos y certificados personales del postulante, para la organización dueña."""
     p, op = _get(db, postulacion_id)
-    _exigir_no_admin(user)
+    _exigir_no_admin(db, op, user)
     ensure_can_view(db, op, user)
     return serializers.ficha_postulante(db.get(Usuario, p.usuario_id))
 
@@ -136,7 +136,7 @@ def certificado_personal_postulante(postulacion_id: int, tipo: str, db: DbSessio
     if tipo not in ("antecedentes", "inhabilidades"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tipo de certificado no válido")
     p, op = _get(db, postulacion_id)
-    _exigir_no_admin(user)
+    _exigir_no_admin(db, op, user)
     ensure_can_view(db, op, user)
     u = db.get(Usuario, p.usuario_id)
     cert = next(
@@ -384,6 +384,6 @@ def correo_postulante(postulacion_id: int, body: CorreoPostulanteBody, db: DbSes
 def detalle(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
-        _exigir_no_admin(user)
+        _exigir_no_admin(db, op, user)
         ensure_can_view(db, op, user)
     return serializers.postulacion_para_usuario(p, op, db.get(Organizacion, op.organizacion_id))
