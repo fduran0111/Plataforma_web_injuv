@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, CheckCircle2, FileCheck2, Flag, Mail, MessageSquareQuote, Phone, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, Modal, PageHeader, Paginacion, Spinner, Stars } from "@/components/ui";
+import { Avatar, Badge, Button, Card, ConfirmModal, EmptyState, ErrorState, Input, Modal, PageHeader, Paginacion, Spinner, Stars, Textarea } from "@/components/ui";
 import { useApi } from "@/hooks/useApi";
 import { apiFetch, downloadFile, fileUrl } from "@/lib/api";
 import { MOTIVOS_REPORTE_RESENA } from "@/lib/constants";
 import { formatDate, formatRut } from "@/lib/format";
-import type { FichaPostulante, ResenaAdmin } from "@/lib/types";
+import type { FichaPostulante, ReporteCerrado, ResenaAdmin } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
 const POR_PAGINA = 10;
@@ -111,16 +111,21 @@ function PerfilVoluntario({ r, onClose }: { r: ResenaAdmin | null; onClose: () =
 
 export default function AdminResenasPage() {
   const { data, loading, error, reload, setData } = useApi<ResenaAdmin[]>("/admin/resenas");
+  const { data: cerrados, loading: loadingCerrados } = useApi<ReporteCerrado[]>("/admin/resenas/reportes-cerrados");
   const toast = useToast();
+  const [seccion, setSeccion] = useState<"resenas" | "historial">("resenas");
+  const [paginaHistorial, setPaginaHistorial] = useState(1);
   const [busy, setBusy] = useState<number | null>(null);
   const [busqueda, setBusqueda] = useState("");
   const [antiguas, setAntiguas] = useState(false);
   const [soloReportadas, setSoloReportadas] = useState(false);
-  const [verReporte, setVerReporte] = useState<number | null>(null);
+
   const [pagina, setPagina] = useState(1);
   const [perfil, setPerfil] = useState<ResenaAdmin | null>(null);
   const cerrarPerfil = useCallback(() => setPerfil(null), []);
   const [borrar, setBorrar] = useState<{ r: ResenaAdmin; tipo: "voluntario" | "organizacion" } | null>(null);
+  const [descartar, setDescartar] = useState<ResenaAdmin | null>(null);
+  const [motivoDescarte, setMotivoDescarte] = useState("");
 
   const nReportadas = useMemo(() => (data ?? []).filter((r) => r.reportes.length > 0).length, [data]);
 
@@ -164,12 +169,16 @@ export default function AdminResenasPage() {
     }
   }
 
-  async function descartarReporte(r: ResenaAdmin) {
+  async function confirmarDescartar() {
+    if (!descartar || motivoDescarte.trim().length < 3) return;
+    const r = descartar;
     setBusy(r.id);
     try {
-      await apiFetch(`/admin/resenas/${r.id}/descartar-reporte`, { method: "POST" });
+      await apiFetch(`/admin/resenas/${r.id}/descartar-reporte`, { method: "POST", body: { motivo: motivoDescarte.trim() } });
       setData((prev) => (prev ?? []).map((x) => (x.id === r.id ? { ...x, reportes: [] } : x)));
       toast("Reporte descartado");
+      setDescartar(null);
+      setMotivoDescarte("");
     } catch (e) {
       toast((e as Error).message, "error");
     } finally {
@@ -183,6 +192,36 @@ export default function AdminResenasPage() {
         title="Reseñas"
         description="Evaluaciones entre voluntarios y organizaciones. Borra las que tengan contenido indebido. Las reseñas públicas de voluntarios se ven en el perfil de la organización y puedes elegir cuáles salen en el inicio desde Apariencia."
       />
+      <div className="mb-5 inline-flex rounded-xl border border-border bg-page p-1">
+        {(
+          [
+            ["resenas", "Reseñas"],
+            ["historial", "Historial de reportes"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSeccion(id)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+              seccion === id ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {label}
+            {id === "historial" && !!cerrados?.length && <span className="ml-1.5 tabular-nums text-fg-muted">({cerrados.length})</span>}
+          </button>
+        ))}
+      </div>
+      {seccion === "historial" ? (
+        loadingCerrados && !cerrados ? (
+          <Spinner />
+        ) : !cerrados?.length ? (
+          <EmptyState icon={Flag} title="Aún no hay reportes resueltos" />
+        ) : (
+          <HistorialReportes cerrados={cerrados} pagina={paginaHistorial} setPagina={setPaginaHistorial} />
+        )
+      ) : (
+      <>
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Spinner />}
       {data?.length === 0 && <EmptyState icon={MessageSquareQuote} title="Aún no hay reseñas" />}
@@ -206,7 +245,7 @@ export default function AdminResenasPage() {
                 setAntiguas((v) => !v);
                 setPagina(1);
               }}>
-              <ArrowDownUp className="h-4 w-4" /> Más antiguas primero
+              <ArrowDownUp className="h-4 w-4" /> {antiguas ? "Más recientes primero" : "Más antiguas primero"}
             </button>
             <button
               type="button"
@@ -254,21 +293,23 @@ export default function AdminResenasPage() {
                             <Badge tone="slate" className="ml-2 align-middle">Privada</Badge>
                           )}
                           {r.reportes.length > 0 && (
-                            <button
-                              type="button"
-                              aria-expanded={verReporte === r.id}
-                              onClick={() => setVerReporte((v) => (v === r.id ? null : r.id))}
-                              className="ml-2 inline-flex items-center gap-1 rounded-sm bg-red-50 px-2 py-0.5 align-middle text-xs font-semibold text-red-700 ring-1 ring-inset ring-red-200 transition-colors hover:bg-red-100"
-                            >
-                              <Flag className="h-3 w-3" /> Reportada · {verReporte === r.id ? "ocultar motivo" : "ver motivo"}
-                            </button>
+                            <Badge tone="red" className="ml-2 align-middle">
+                              <Flag className="h-3 w-3" /> Reportada
+                            </Badge>
                           )}
                         </p>
                         <p className="mt-0.5 truncate text-xs text-fg-muted">
                           {r.oportunidad_titulo} · {formatDate(r.updated_at)}
                         </p>
                       </div>
-                      {(r.resena_usuario || r.calificacion_usuario != null) && <BotonBorrar onClick={() => setBorrar({ r, tipo: "voluntario" })} />}
+                      <div className="flex shrink-0 items-center gap-2">
+                        {r.reportes.length > 0 && (
+                          <Button size="sm" variant="outline" loading={busy === r.id} onClick={() => setDescartar(r)}>
+                            <CheckCircle2 className="h-4 w-4" /> Descartar reporte
+                          </Button>
+                        )}
+                        {(r.resena_usuario || r.calificacion_usuario != null) && <BotonBorrar onClick={() => setBorrar({ r, tipo: "voluntario" })} />}
+                      </div>
                     </div>
                     {(r.resena_usuario || r.calificacion_usuario != null) && (
                       <div className="mt-2.5">
@@ -276,19 +317,17 @@ export default function AdminResenasPage() {
                         {r.resena_usuario && <p className="mt-1.5 max-w-[75ch] text-[0.9375rem] leading-relaxed text-fg">“{r.resena_usuario}”</p>}
                       </div>
                     )}
-                    {r.reportes.length > 0 && verReporte === r.id && (
+                    {r.reportes.length > 0 && (
                       <div className="mt-3 rounded-xl bg-red-50 px-4 py-3 ring-1 ring-red-200">
+                        <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-red-700">
+                          <Flag className="h-3.5 w-3.5" /> Motivo del reporte
+                        </p>
                         {r.reportes.map((rep) => (
                           <p key={rep.id} className="text-xs text-red-900">
                             {rep.reportado_por_nombre && <><strong>{rep.reportado_por_nombre}</strong> · </>}{MOTIVOS_REPORTE_RESENA[rep.motivo as keyof typeof MOTIVOS_REPORTE_RESENA] ?? rep.motivo} · {formatDate(rep.created_at)}
                             {rep.detalle && <> — {rep.detalle}</>}
                           </p>
                         ))}
-                        <div className="mt-2">
-                          <Button size="sm" variant="ghost" loading={busy === r.id} onClick={() => descartarReporte(r)}>
-                            <CheckCircle2 className="h-4 w-4" /> Descartar reporte
-                          </Button>
-                        </div>
                       </div>
                     )}
                     {(r.resena_org || r.calificacion_org != null) && (
@@ -312,6 +351,8 @@ export default function AdminResenasPage() {
           <Paginacion pagina={paginaActual} total={totalPaginas} onChange={irAPagina} className="mt-6" />
         </>
       )}
+      </>
+      )}
       <PerfilVoluntario r={perfil} onClose={cerrarPerfil} />
       <ConfirmModal
         open={!!borrar}
@@ -327,6 +368,88 @@ export default function AdminResenasPage() {
         onClose={() => setBorrar(null)}
         onConfirm={confirmarBorrar}
       />
+      <Modal
+        open={!!descartar}
+        title="Descartar reporte"
+        description={descartar ? `La reseña en “${descartar.oportunidad_titulo}” se mantendrá publicada.` : undefined}
+        onClose={() => {
+          setDescartar(null);
+          setMotivoDescarte("");
+        }}
+        footer={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setDescartar(null);
+                setMotivoDescarte("");
+              }}
+            >
+              Cancelar
+            </Button>
+            <Button loading={busy != null} disabled={motivoDescarte.trim().length < 3} onClick={confirmarDescartar}>
+              Descartar reporte
+            </Button>
+          </>
+        }
+      >
+        <p className="mb-2 text-sm font-medium text-fg-secondary">Motivo del descarte (se envía a la organización)</p>
+        <Textarea
+          value={motivoDescarte}
+          onChange={(e) => setMotivoDescarte(e.target.value)}
+          maxLength={500}
+          placeholder="Ej.: la reseña describe una experiencia real y no infringe las normas…"
+        />
+      </Modal>
+    </>
+  );
+}
+
+function HistorialReportes({
+  cerrados,
+  pagina,
+  setPagina,
+}: {
+  cerrados: ReporteCerrado[];
+  pagina: number;
+  setPagina: (n: number) => void;
+}) {
+  const totalPaginas = Math.max(1, Math.ceil(cerrados.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const visibles = cerrados.slice((paginaActual - 1) * POR_PAGINA, paginaActual * POR_PAGINA);
+  const irAPagina = (n: number) => {
+    setPagina(n);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  return (
+    <>
+      <Card className="divide-y divide-tinta/10 overflow-hidden p-0">
+        {visibles.map((rep) => (
+          <article key={rep.id} className="px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-sm text-fg-secondary">
+                  <strong className="font-semibold text-fg">{rep.voluntario_nombre}</strong> sobre{" "}
+                  <strong className="font-semibold text-brand">{rep.organizacion_nombre}</strong>
+                </p>
+                <p className="mt-0.5 text-xs text-fg-muted">
+                  {rep.oportunidad_titulo}
+                  {rep.resuelto_at && <> · resuelto el {formatDate(rep.resuelto_at)}</>}
+                </p>
+                <p className="mt-2 text-xs text-fg-muted">
+                  {rep.reportado_por_nombre && <>{rep.reportado_por_nombre} reportó: </>}
+                  <span className="text-fg-secondary">
+                    {MOTIVOS_REPORTE_RESENA[rep.motivo as keyof typeof MOTIVOS_REPORTE_RESENA] ?? rep.motivo}
+                    {rep.detalle && <> — {rep.detalle}</>}
+                  </span>
+                </p>
+              </div>
+              <Badge tone={rep.estado === "resuelto" ? "red" : "neutral"}>{rep.estado === "resuelto" ? "Reseña borrada" : "Descartado"}</Badge>
+            </div>
+          </article>
+        ))}
+      </Card>
+      <Paginacion pagina={paginaActual} total={totalPaginas} onChange={irAPagina} className="mt-6" />
     </>
   );
 }

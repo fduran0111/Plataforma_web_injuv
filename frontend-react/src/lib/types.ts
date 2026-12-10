@@ -307,6 +307,29 @@ export type ResenaAdmin = PostulacionBase & {
   reportes: { id: number; motivo: string; detalle: string | null; reportado_por_nombre: string; created_at: string }[];
 };
 
+export type ReporteCerradoOrg = {
+  id: number;
+  estado: "resuelto" | "descartado";
+  motivo: string;
+  detalle: string | null;
+  resuelto_at: string | null;
+  voluntario_nombre: string;
+  oportunidad_titulo: string;
+};
+
+export type ReporteCerrado = {
+  id: number;
+  estado: "resuelto" | "descartado";
+  motivo: string;
+  detalle: string | null;
+  created_at: string | null;
+  resuelto_at: string | null;
+  reportado_por_nombre: string;
+  voluntario_nombre: string;
+  organizacion_nombre: string;
+  oportunidad_titulo: string;
+};
+
 export type PortadaConfig = {
   etiqueta: string | null;
   titulo_linea1: string | null;

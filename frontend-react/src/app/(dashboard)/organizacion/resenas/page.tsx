@@ -7,14 +7,16 @@ import { useApi } from "@/hooks/useApi";
 import { apiFetch } from "@/lib/api";
 import { MOTIVOS_REPORTE_RESENA } from "@/lib/constants";
 import { formatDate } from "@/lib/format";
-import type { ResenaOrganizacion } from "@/lib/types";
+import type { ReporteCerradoOrg, ResenaOrganizacion } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
 const POR_PAGINA = 10;
 
 export default function ResenasOrgPage() {
   const { data, loading, error, reload, setData } = useApi<ResenaOrganizacion[]>("/organizaciones/mia/resenas");
+  const { data: cerrados, loading: loadingCerrados } = useApi<ReporteCerradoOrg[]>("/organizaciones/mia/reportes-resena");
   const toast = useToast();
+  const [seccion, setSeccion] = useState<"resenas" | "historial">("resenas");
   const [reportando, setReportando] = useState<ResenaOrganizacion | null>(null);
   const [motivo, setMotivo] = useState<keyof typeof MOTIVOS_REPORTE_RESENA | null>(null);
   const [detalle, setDetalle] = useState("");
@@ -66,6 +68,65 @@ export default function ResenasOrgPage() {
         title="Reseñas de voluntarios"
         description="Lo que cuentan los voluntarios que participaron en tus actividades. Si una reseña tiene contenido indebido, repórtala y el equipo INJUV la revisará."
       />
+      <div className="mb-5 inline-flex rounded-xl border border-border bg-page p-1">
+        {(
+          [
+            ["resenas", "Reseñas"],
+            ["historial", "Mis reportes"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setSeccion(id)}
+            className={`rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+              seccion === id ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg"
+            }`}
+          >
+            {label}
+            {id === "historial" && !!cerrados?.length && <span className="ml-1.5 tabular-nums text-fg-muted">({cerrados.length})</span>}
+          </button>
+        ))}
+      </div>
+      {seccion === "historial" ? (
+        loadingCerrados && !cerrados ? (
+          <Spinner />
+        ) : !cerrados?.length ? (
+          <EmptyState icon={Flag} title="Aún no tienes reportes resueltos" description="Cuando el equipo INJUV revise tus reportes, el resultado aparecerá aquí." />
+        ) : (
+          <>
+            <Card className="divide-y divide-tinta/10 overflow-hidden p-0">
+              {cerrados.map((rep) => (
+                <article key={rep.id} className="px-5 py-4 sm:px-6">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm text-fg-secondary">
+                        Reseña de <strong className="font-semibold text-fg">{rep.voluntario_nombre}</strong>
+                      </p>
+                      <p className="mt-0.5 text-xs text-fg-muted">
+                        {rep.oportunidad_titulo}
+                        {rep.resuelto_at && <> · resuelto el {formatDate(rep.resuelto_at)}</>}
+                      </p>
+                      <p className="mt-2 text-xs text-fg-muted">
+                        Reportaste:{" "}
+                        <span className="text-fg-secondary">
+                          {MOTIVOS_REPORTE_RESENA[rep.motivo as keyof typeof MOTIVOS_REPORTE_RESENA] ?? rep.motivo}
+                          {rep.detalle && <> — {rep.detalle}</>}
+                        </span>
+                      </p>
+                    </div>
+                    <Badge tone={rep.estado === "resuelto" ? "red" : "neutral"}>
+                      {rep.estado === "resuelto" ? "Reseña borrada" : "Descartado"}
+                    </Badge>
+                  </div>
+                </article>
+              ))}
+            </Card>
+            <p className="mt-3 text-xs text-fg-muted">Mostrando los últimos {cerrados.length} reportes resueltos.</p>
+          </>
+        )
+      ) : (
+      <>
       {error && <ErrorState message={error} onRetry={reload} />}
       {loading && !data && <Spinner />}
       {data?.length === 0 && (
@@ -82,7 +143,7 @@ export default function ResenasOrgPage() {
               setPagina(1);
             }}
           >
-            <ArrowDownUp className="h-4 w-4" /> Más antiguas primero
+            <ArrowDownUp className="h-4 w-4" /> {antiguas ? "Más recientes primero" : "Más antiguas primero"}
           </button>
           <span className="ml-auto rounded-full bg-tinta/[0.06] px-3 py-1 text-sm font-semibold text-fg-secondary tabular-nums">
             {data.length} {data.length === 1 ? "reseña" : "reseñas"}
@@ -116,6 +177,8 @@ export default function ResenasOrgPage() {
         ))}
       </div>
       <Paginacion pagina={paginaActual} total={totalPaginas} onChange={irAPagina} className="mt-6" />
+      </>
+      )}
       <Modal
         open={!!reportando}
         onClose={() => setReportando(null)}

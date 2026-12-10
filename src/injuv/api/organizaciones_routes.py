@@ -143,6 +143,32 @@ def mis_resenas(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
     return _resenas(db, org.id, solo_publicas=False)
 
 
+@router.get("/mia/reportes-resena")
+def mis_reportes_resena(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
+    """Historial de los reportes que la organización hizo y ya fueron resueltos (últimos 10)."""
+    rows = db.execute(
+        select(ReporteResena, Postulacion, Oportunidad.titulo, Usuario)
+        .join(Postulacion, ReporteResena.postulacion_id == Postulacion.id)
+        .join(Oportunidad, Postulacion.oportunidad_id == Oportunidad.id)
+        .outerjoin(Usuario, Postulacion.usuario_id == Usuario.id)
+        .where(Oportunidad.organizacion_id == org.id, ReporteResena.estado.in_(("resuelto", "descartado")))
+        .order_by(ReporteResena.resuelto_at.desc())
+        .limit(10)
+    ).all()
+    return [
+        {
+            "id": rep.id,
+            "estado": rep.estado,
+            "motivo": rep.motivo,
+            "detalle": rep.detalle,
+            "resuelto_at": rep.resuelto_at.isoformat() if rep.resuelto_at else None,
+            "voluntario_nombre": serializers.nombre_completo(u),
+            "oportunidad_titulo": titulo,
+        }
+        for rep, _p, titulo, u in rows
+    ]
+
+
 @router.get("/{org_id}")
 def detalle(org_id: int, db: DbSession) -> dict[str, Any]:
     data = _detalle(db, _get_org(db, org_id))
