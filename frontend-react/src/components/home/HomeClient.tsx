@@ -115,7 +115,7 @@ export default function HomeClient({ portada }: { portada: PortadaPublica | null
   const stats = useApi<Stats>("/public/estadisticas");
   const oportunidades = useApi<Oportunidad[]>("/oportunidades?limit=6");
   const noticias = useApi<Noticia[]>("/noticias?limit=3");
-  const resenas = useApi<ResenaPublica[]>("/public/resenas?limite=11");
+  const resenas = useApi<ResenaPublica[]>("/public/resenas?limite=5");
   const postuladas = useOportunidadesPostuladas();
 
   // Carrusel de voluntariados

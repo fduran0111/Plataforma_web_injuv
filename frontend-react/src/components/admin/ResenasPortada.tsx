@@ -9,7 +9,7 @@ import { formatDate } from "@/lib/format";
 import type { PortadaResenasAdmin } from "@/lib/types";
 import { useToast } from "@/providers/ToastProvider";
 
-const MAX = 11;
+const MAX = 5;
 const ESTRELLAS = [5, 4, 3, 2, 1];
 
 const normalizar = (s: string | null | undefined) =>
@@ -113,7 +113,7 @@ export default function ResenasPortada() {
                     size="sm"
                     variant="outline"
                     disabled={seleccion.length >= MAX}
-                    title={seleccion.length >= MAX ? "Máximo 11 reseñas" : undefined}
+                    title={seleccion.length >= MAX ? "Máximo 5 reseñas" : undefined}
                     onClick={() => fijar([...seleccion, r.postulacion_id])}
                   >
                     <Plus className="h-4 w-4" /> Agregar

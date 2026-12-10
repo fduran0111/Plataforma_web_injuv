@@ -26,7 +26,7 @@ export default function ResenasOrgPage() {
 
   const ordenadas = useMemo(() => {
     const ms = (r: ResenaOrganizacion) => (r.fecha ? new Date(r.fecha).getTime() : 0);
-    return [...(data ?? [])].sort((a, b) => (antiguas ? ms(a) - ms(b) : ms(b) - ms(a)));
+    return [...(data ?? [])].sort((a, b) => (antiguas ? ms(a) - ms(b) || a.postulacion_id - b.postulacion_id : ms(b) - ms(a) || b.postulacion_id - a.postulacion_id));
   }, [data, antiguas]);
   const totalPaginas = Math.max(1, Math.ceil(ordenadas.length / POR_PAGINA));
   const paginaActual = Math.min(pagina, totalPaginas);
