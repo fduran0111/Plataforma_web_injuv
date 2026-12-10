@@ -56,7 +56,8 @@ def _own(db: DbSession, postulacion_id: int, user: Usuario) -> tuple[Postulacion
 def _managed(
     db: DbSession, postulacion_id: int, user: Usuario, solo_admin_org: bool = False
 ) -> tuple[Postulacion, Oportunidad, Organizacion | None]:
-    """`solo_admin_org`: acciones que no puede hacer un tutor (estado de la postulación y certificados)."""
+    """Gestión de una postulación: administrador de la organización o tutor encargado
+    (`solo_admin_org` deja la acción solo para el administrador)."""
     p, op = _get(db, postulacion_id)
     return p, op, ensure_can_manage(db, op, user, solo_admin_org=solo_admin_org, incluir_admin=False)
 
@@ -113,7 +114,7 @@ def resena_usuario(postulacion_id: int, body: ResenaUsuarioBody, db: DbSession, 
 def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> FileResponse:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
-        _exigir_no_admin(user)
+        _exigir_no_admin(db, op, user)
         ensure_can_view(db, op, user)
     return files.send(CERT_FOLDER, p.ruta_certificado_pdf, f"certificado_voluntariado_{p.id}.pdf")
 
@@ -125,7 +126,7 @@ def descargar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser)
 def ficha_postulante(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     """Datos y certificados personales del postulante, para la organización dueña."""
     p, op = _get(db, postulacion_id)
-    _exigir_no_admin(user)
+    _exigir_no_admin(db, op, user)
     ensure_can_view(db, op, user)
     return serializers.ficha_postulante(db.get(Usuario, p.usuario_id))
 
@@ -136,7 +137,7 @@ def certificado_personal_postulante(postulacion_id: int, tipo: str, db: DbSessio
     if tipo not in ("antecedentes", "inhabilidades"):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tipo de certificado no válido")
     p, op = _get(db, postulacion_id)
-    _exigir_no_admin(user)
+    _exigir_no_admin(db, op, user)
     ensure_can_view(db, op, user)
     u = db.get(Usuario, p.usuario_id)
     cert = next(
@@ -153,7 +154,7 @@ def cambiar_estado(
     db: DbSession,
     user: CurrentUser,
 ) -> dict[str, Any]:
-    p, op, org = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, op, org = _managed(db, postulacion_id, user)
     if p.estado == ESTADO_DECLINADA:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El voluntario declinó esta postulación")
     if body.estado == "Seleccionado" and p.estado != "Seleccionado" and op.cupo_maximo:
@@ -326,7 +327,7 @@ def generar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -
 
 @router.delete("/{postulacion_id}/certificado")
 def eliminar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    p, _, _ = _managed(db, postulacion_id, user, solo_admin_org=True)
+    p, _, _ = _managed(db, postulacion_id, user)
     files.delete(CERT_FOLDER, p.ruta_certificado_pdf)
     p.ruta_certificado_pdf = None
     p.tiene_certificado = False
@@ -384,6 +385,6 @@ def correo_postulante(postulacion_id: int, body: CorreoPostulanteBody, db: DbSes
 def detalle(postulacion_id: int, db: DbSession, user: CurrentUser) -> dict[str, Any]:
     p, op = _get(db, postulacion_id)
     if p.usuario_id != user.id:
-        _exigir_no_admin(user)
+        _exigir_no_admin(db, op, user)
         ensure_can_view(db, op, user)
     return serializers.postulacion_para_usuario(p, op, db.get(Organizacion, op.organizacion_id))

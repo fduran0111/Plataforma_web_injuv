@@ -615,20 +615,24 @@ def eliminar(
     db.commit()
 
 
-def _exigir_no_admin(user: Usuario) -> None:
+def _exigir_no_admin(db: DbSession, op: Oportunidad, user: Usuario) -> None:
     """Privacidad de los postulantes: el equipo INJUV solo ve la cantidad por voluntariado,
-    no sus datos personales."""
+    no sus datos personales. La excepción es el voluntariado de la organización que el propio
+    admin INJUV administra (p. ej. el INJUV publicando como organización): ahí actúa como
+    administrador de esa organización, no como auditor de la plataforma."""
     if is_admin(user.rol):
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "El equipo INJUV solo ve la cantidad de postulantes de cada voluntariado",
-        )
+        org = db.get(Organizacion, op.organizacion_id)
+        if not es_admin_organizacion(user, org):
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                "El equipo INJUV solo ve la cantidad de postulantes de cada voluntariado",
+            )
 
 
 @router.get("/{oportunidad_id}/postulaciones")
 def postulantes(oportunidad_id: int, db: DbSession, user: CurrentUser, estado: str | None = None) -> list[dict[str, Any]]:
     op = get_oportunidad_or_404(db, oportunidad_id)
-    _exigir_no_admin(user)
+    _exigir_no_admin(db, op, user)
     ensure_can_view(db, op, user)
     stmt = (
         select(Postulacion, Usuario)

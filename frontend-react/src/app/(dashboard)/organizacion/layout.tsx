@@ -10,7 +10,7 @@ const NAV = [
   { href: "/organizacion", label: "Resumen", icon: LayoutDashboard },
   { href: "/organizacion/oportunidades", label: "Voluntariados", icon: Users },
   { href: "/organizacion/perfil", label: "Perfil de la organización", icon: Building2, soloAdmin: true },
-  { href: "/organizacion/academia", label: "Academia", icon: GraduationCap, soloAdmin: true },
+  { href: "/organizacion/academia", label: "Academia", icon: GraduationCap },
   { href: "/organizacion/biblioteca", label: "Biblioteca", icon: BookOpen, soloAdmin: true },
   { href: "/organizacion/resenas", label: "Reseñas", icon: MessageSquareQuote, soloAdmin: true },
   { href: "/organizacion/equipo", label: "Equipo", icon: UserPlus, soloAdmin: true },
@@ -30,7 +30,7 @@ export default function OrganizacionLayout({ children }: { children: React.React
               <EmptyState
                 icon={ShieldAlert}
                 title="Sección solo para el administrador de la organización"
-                description="Como tutor puedes ver tus voluntariados, pasar asistencia y escribir a tus voluntarios."
+                description="Como tutor gestionas tus voluntariados: postulantes, asistencia, certificados y material de la Academia."
                 action={<LinkButton href="/organizacion/oportunidades">Ir a voluntariados</LinkButton>}
               />
             ) : (

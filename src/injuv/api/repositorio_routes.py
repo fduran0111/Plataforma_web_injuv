@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from injuv.api.deps import AdminUser, CurrentUser, DbSession, MemberOrganization, OptionalUser, OwnOrganization, es_admin_organizacion
 from injuv.db.models import AcademiaDocumento, BibliotecaDocumento, BibliotecaTematica, Oportunidad, Organizacion, Postulacion, Usuario
@@ -86,8 +86,14 @@ def academia(
     limite: int = Query(200, ge=1, le=200),
     desde: int = Query(0, ge=0),
 ) -> list[dict[str, Any]]:
+    tutoria_ids = [op_id for op_id, encargados in db.execute(
+        select(Oportunidad.id, Oportunidad.encargados_ids)
+    ) if user.id in (encargados or [])]
     stmt = select(AcademiaDocumento).where(
-        AcademiaDocumento.oportunidad_id.in_(_selecciones(user.id))
+        or_(
+            AcademiaDocumento.oportunidad_id.in_(_selecciones(user.id)),
+            AcademiaDocumento.oportunidad_id.in_(tutoria_ids),
+        )
     ).order_by(AcademiaDocumento.created_at.desc())
     if oportunidad_id is not None:
         stmt = stmt.where(AcademiaDocumento.oportunidad_id == oportunidad_id)
@@ -242,11 +248,14 @@ def admin_estado(
 
 
 @router.get("/organizaciones/mia/academia/actividades")
-def actividades_propias(db: DbSession, org: OwnOrganization) -> list[dict[str, Any]]:
-    return [{"id": i, "titulo": t} for i, t in db.execute(
-        select(Oportunidad.id, Oportunidad.titulo).where(Oportunidad.organizacion_id == org.id)
-        .order_by(Oportunidad.titulo)
-    )]
+def actividades_propias(db: DbSession, org: MemberOrganization, user: CurrentUser) -> list[dict[str, Any]]:
+    rows = db.execute(
+        select(Oportunidad.id, Oportunidad.titulo, Oportunidad.encargados_ids)
+        .where(Oportunidad.organizacion_id == org.id).order_by(Oportunidad.titulo)
+    ).all()
+    if not es_admin_organizacion(user, org):
+        rows = [r for r in rows if user.id in (r.encargados_ids or [])]
+    return [{"id": i, "titulo": t} for i, t, _ in rows]
 
 
 @router.get("/organizaciones/mia/academia")
@@ -256,7 +265,7 @@ def org_listar(db: DbSession, org: MemberOrganization, user: CurrentUser) -> lis
     )
     if es_admin_organizacion(user, org):
         return [serializers.documento(d, "academia") for d in docs]
-    tutorias = {d.oportunidad_id for d in db.scalars(select(Oportunidad).where(Oportunidad.organizacion_id == org.id)) if user.id in (d.encargados_ids or [])}
+    tutorias = {op.id for op in db.scalars(select(Oportunidad).where(Oportunidad.organizacion_id == org.id)) if user.id in (op.encargados_ids or [])}
     return [serializers.documento(d, "academia") for d in docs if d.oportunidad_id in tutorias]
 
 
@@ -307,11 +316,19 @@ async def org_subir(
     return serializers.documento(doc, "academia")
 
 
+def _puede_gestionar_academia(db: DbSession, org: Organizacion, user: Usuario, oportunidad_id: int | None) -> bool:
+    if es_admin_organizacion(user, org):
+        return True
+    op = db.get(Oportunidad, oportunidad_id) if oportunidad_id else None
+    return bool(op) and user.id in (op.encargados_ids or [])
+
+
 @router.put("/organizaciones/mia/academia/{doc_id}")
 async def org_editar(
     doc_id: int,
     db: DbSession,
-    org: OwnOrganization,
+    org: MemberOrganization,
+    user: CurrentUser,
     nombre_archivo: str = Form(..., min_length=2, max_length=255),
     descripcion: str = Form(..., min_length=5, max_length=500),
     categoria: str = Form(...),
@@ -319,6 +336,8 @@ async def org_editar(
     archivo: UploadFile | None = File(None),
 ) -> dict[str, Any]:
     doc = _org_doc(db, org, doc_id)
+    if not (_puede_gestionar_academia(db, org, user, doc.oportunidad_id) and _puede_gestionar_academia(db, org, user, oportunidad_id)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores de ese voluntariado pueden editar el material")
     _actividad_propia(db, org, oportunidad_id)
     doc.oportunidad_id = oportunidad_id
     doc.nombre_archivo, doc.descripcion = nombre_archivo.strip(), descripcion.strip()
@@ -335,8 +354,10 @@ async def org_editar(
 
 
 @router.delete("/organizaciones/mia/academia/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-def org_eliminar(doc_id: int, db: DbSession, org: OwnOrganization) -> None:
+def org_eliminar(doc_id: int, db: DbSession, org: MemberOrganization, user: CurrentUser) -> None:
     doc = _org_doc(db, org, doc_id)
+    if not _puede_gestionar_academia(db, org, user, doc.oportunidad_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Solo los tutores de ese voluntariado pueden eliminar el material")
     files.delete(FOLDERS["academia"], doc.archivo_filename)
     db.delete(doc)
     db.commit()

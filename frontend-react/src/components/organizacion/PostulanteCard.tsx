@@ -39,7 +39,7 @@ export default function PostulanteCard({
 }) {
   const descargar = useDescarga();
   const soloLectura = modo === "lectura";
-  const gestiona = modo === "gestion";
+  const gestiona = modo !== "lectura";
   const [correoOpen, setCorreoOpen] = useState(false);
   const [correoAsunto, setCorreoAsunto] = useState("");
   const [correoMensaje, setCorreoMensaje] = useState("");
