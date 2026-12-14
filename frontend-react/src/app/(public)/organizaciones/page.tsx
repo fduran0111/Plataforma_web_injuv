@@ -1,10 +1,11 @@
 "use client";
 
 import { ArrowRight, ArrowUpRight, Building2, MapPin, Search } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useDeferredValue, useState } from "react";
 import Portada from "@/components/public/Portada";
-import { Avatar, Button, Card, EmptyState, ErrorState, Select, Spinner } from "@/components/ui";
+import { Avatar, Button, Card, EmptyState, ErrorState, Select } from "@/components/ui";
 import { useListado } from "@/hooks/useListado";
 import { fileUrl } from "@/lib/api";
 import { REGIONES } from "@/lib/constants";
@@ -21,10 +22,11 @@ function Cubierta({ o }: { o: Organizacion }) {
   const src = o.tiene_banner ? fileUrl.banner(o.id, o.banner_version) : null;
   const [fallido, setFallido] = useState<string | null>(null);
   return (
-    <div aria-hidden="true" className="relative aspect-[3.2] overflow-hidden" style={{ backgroundColor: fondo }}>
+    <div aria-hidden="true" className="relative aspect-[3.2] shrink-0 overflow-hidden" style={{ backgroundColor: fondo }}>
       {src && src !== fallido ? (
-        // eslint-disable-next-line @next/next/no-img-element -- Banner versionado servido por la API.
-        <img src={src} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={() => setFallido(src)} />
+        <Image src={src} alt="" fill loading="lazy" onError={() => setFallido(src)}
+          sizes="(min-width: 1280px) 392px, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+          className="object-cover" />
       ) : (
         <svg className="absolute inset-0 h-full w-full" viewBox="0 0 400 125" preserveAspectRatio="xMidYMid slice">
           <g transform={o.id % 2 ? "translate(400) scale(-1 1)" : undefined}>
@@ -45,7 +47,6 @@ function TarjetaOrganizacion({ o }: { o: Organizacion }) {
   return (
     <Link
       href={`/organizaciones/${o.id}`}
-      aria-label={`Ver perfil de ${o.nombre}`}
       className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface text-fg hover:border-brand/60 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
     >
       <Cubierta o={o} />
@@ -91,12 +92,29 @@ export default function OrganizacionesPage() {
 
       <div className="mx-auto max-w-7xl px-4 pb-24 pt-14 sm:px-6 lg:px-8 lg:pb-32 lg:pt-20">
         {error && <ErrorState message={error} onRetry={reload} />}
-        {loading && !data && <Spinner />}
-        {data && (
+        {(loading || data) && (
           <h2 className="mb-8 font-display text-[clamp(1.75rem,1.2rem+1.8vw,2.75rem)] leading-[1.05] tracking-[-0.025em] text-fg">
-            <span className="tabular-nums">{total}</span> {total === 1 ? "organización" : "organizaciones"}
+            <span className="tabular-nums">{data ? total : "…"}</span> {data && total === 1 ? "organización" : "organizaciones"}
             {region ? ` en ${region}` : " en todo Chile"}
           </h2>
+        )}
+        {loading && !data && (
+          <div role="status" aria-label="Cargando organizaciones">
+            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-hidden>
+              {Array.from({ length: 6 }, (_, i) => (
+                <div key={i} className="animate-pulse overflow-hidden rounded-2xl border border-border bg-surface">
+                  <div className="aspect-[3.2] bg-papel-strong" />
+                  <div className="relative px-5 pb-4 sm:px-6">
+                    <div className="-mt-7 size-[60px] rounded-full bg-papel-strong ring-4 ring-surface" />
+                    <div className="mt-4 h-14 w-4/5 rounded bg-papel-strong" />
+                    <div className="mt-2 h-5 w-1/2 rounded bg-papel-strong" />
+                    <div className="mt-3 mb-5 h-16 rounded bg-papel-strong" />
+                    <div className="border-t border-border pt-3"><div className="h-7 w-2/3 rounded bg-papel-strong" /></div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
         {data?.length === 0 && <EmptyState icon={Building2} title="No encontramos organizaciones" description="Prueba con otro nombre o región." />}
         {!!data?.length && (

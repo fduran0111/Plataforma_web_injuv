@@ -19,7 +19,7 @@
   --border-default: #d8d0c2;
   --text-primary: var(--tinta);
   --text-secondary: #33405a;
-  --text-muted: #65708a;
+  --text-muted: #566078;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }

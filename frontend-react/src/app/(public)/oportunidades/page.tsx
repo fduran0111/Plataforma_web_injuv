@@ -12,13 +12,17 @@ import { useOportunidadesPostuladas } from "@/hooks/useMisPostulaciones";
 import { AREAS_VOLUNTARIADO, REGIONES } from "@/lib/constants";
 import type { Oportunidad } from "@/lib/types";
 
-function OportunidadesContent() {
+function OportunidadesConFiltros() {
+  const params = useSearchParams();
+  return <OportunidadesContent params={params} />;
+}
+
+function OportunidadesContent({ params }: { params: ReturnType<typeof useSearchParams> | null }) {
   const router = useRouter();
   const pathname = usePathname();
-  const params = useSearchParams();
-  const region = params.get("region") ?? "";
-  const area = params.get("area") ?? "";
-  const q = params.get("q") ?? "";
+  const region = params?.get("region") ?? "";
+  const area = params?.get("area") ?? "";
+  const q = params?.get("q") ?? "";
   const [texto, setTexto] = useState(q);
   const [prevQ, setPrevQ] = useState(q);
   if (prevQ !== q) {
@@ -30,11 +34,11 @@ function OportunidadesContent() {
   if (region) query.set("region", region);
   if (area) query.set("area", area);
   if (q) query.set("q", q);
-  const { data, loading, error, reload } = useApi<Oportunidad[]>(`/oportunidades${query.size ? `?${query}` : ""}`);
+  const { data, loading, error, reload } = useApi<Oportunidad[]>(params ? `/oportunidades${query.size ? `?${query}` : ""}` : null);
   const postuladas = useOportunidadesPostuladas();
 
   function update(key: string, value: string) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(params ?? undefined);
     if (value) next.set(key, value);
     else next.delete(key);
     router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
@@ -119,7 +123,7 @@ function OportunidadesContent() {
             </div>
 
             <Stagger key={`${query.toString()}-${data ? "datos" : "cargando"}`} className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" stagger={0.05}>
-              {loading && !data
+              {(!params || loading) && !data
                 ? Array.from({ length: 6 }, (_, i) => (
                     <StaggerItem key={i}>
                       <OportunidadCardSkeleton />
@@ -148,8 +152,8 @@ function OportunidadesContent() {
 
 export default function OportunidadesPage() {
   return (
-    <Suspense>
-      <OportunidadesContent />
+    <Suspense fallback={<OportunidadesContent params={null} />}>
+      <OportunidadesConFiltros />
     </Suspense>
   );
 }

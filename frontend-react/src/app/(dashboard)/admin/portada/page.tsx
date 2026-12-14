@@ -108,7 +108,7 @@ function SeccionFotos({ titulo, seccion, fotos, reload }: { titulo: string; secc
         {fotos.map((f, i) => (
           <div key={f.id} className="relative">
             <div className={`relative ${cfgSec.miniatura} overflow-hidden rounded-xl bg-papel-strong`}>
-              <Image src={fileUrl.portada(f.archivo)} alt={f.alt} fill unoptimized className="object-cover" />
+              <Image src={fileUrl.portada(f.archivo)} alt={f.alt} fill sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw" className="object-cover" />
             </div>
             {f.activa === false && <span className="absolute left-2 top-2 rounded-full bg-tinta/80 px-2 py-0.5 text-xs font-semibold text-papel">Oculta</span>}
             <Input

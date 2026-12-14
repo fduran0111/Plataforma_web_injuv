@@ -1,4 +1,5 @@
 import { CalendarDays, Clock, HeartHandshake, MapPin, Users } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { Avatar, Badge } from "@/components/ui";
 import { fileUrl } from "@/lib/api";
@@ -29,8 +30,9 @@ function Franja({ op, estado }: { op: Oportunidad; estado: React.ReactNode }) {
   if (op.tiene_imagen) {
     return (
       <div className="relative aspect-[16/9] shrink-0 bg-papel-strong">
-        {/* eslint-disable-next-line @next/next/no-img-element -- imagen servida por la API */}
-        <img src={fileUrl.oportunidad(op.id)} alt="" loading="lazy" className="h-full w-full object-cover object-[50%_25%]" />
+        <Image src={fileUrl.oportunidad(op.id)} alt="" fill loading="lazy"
+          sizes="(min-width: 1280px) 392px, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
+          className="object-cover object-[50%_25%]" />
         <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-3">
           {area ? <Badge tone="blue">{area}</Badge> : <span />}
           {estado}
@@ -105,13 +107,18 @@ export default function OportunidadCard({ op, postulado }: { op: Oportunidad; po
 
 export function OportunidadCardSkeleton() {
   return (
-    <div className="animate-pulse overflow-clip rounded-2xl bg-surface ring-1 ring-tinta/10">
+    <div aria-hidden className="animate-pulse overflow-clip rounded-2xl bg-surface ring-1 ring-tinta/10">
       <div className="aspect-[16/9] bg-papel-strong" />
       <div className="p-5">
-        <div className="h-5 w-4/5 rounded-sm bg-papel-strong" />
+        <div className="h-12 w-4/5 rounded-sm bg-papel-strong" />
         <div className="mt-3 h-4 w-full rounded-sm bg-papel-strong" />
         <div className="mt-2 h-4 w-2/3 rounded-sm bg-papel-strong" />
         <div className="mt-6 h-8 w-1/2 rounded-sm bg-papel-strong" />
+        <div className="mt-4 space-y-3 border-t border-tinta/10 pt-4">
+          <div className="h-4 w-3/4 rounded-sm bg-papel-strong" />
+          <div className="h-4 rounded-sm bg-papel-strong" />
+          <div className="h-4 w-1/3 rounded-sm bg-papel-strong" />
+        </div>
       </div>
     </div>
   );
