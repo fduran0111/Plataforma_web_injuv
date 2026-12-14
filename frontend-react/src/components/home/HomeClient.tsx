@@ -112,6 +112,8 @@ export default function HomeClient({ portada }: { portada: PortadaPublica | null
   const { user } = useAuth();
   const [region, setRegion] = useState("");
   const [area, setArea] = useState("");
+  // La foto 1 del hero se pinta primero; las demás del crossfade se montan después.
+  const [heroListo, setHeroListo] = useState(false);
   const stats = useApi<Stats>("/public/estadisticas");
   const oportunidades = useApi<Oportunidad[]>("/oportunidades?limit=6");
   const noticias = useApi<Noticia[]>("/noticias?limit=3");
@@ -256,14 +258,16 @@ export default function HomeClient({ portada }: { portada: PortadaPublica | null
       <section id="portada" className={cn("relative min-h-[600px] overflow-clip bg-tinta text-papel", aviso ? "h-[calc(100svh-68px-2.75rem)]" : "h-[calc(100svh-68px)]")}>
         <div className="absolute inset-0" aria-hidden>
           <div className="absolute inset-0">
-            {fotosInicio.map((foto, i) => (
+            {(heroListo ? fotosInicio : fotosInicio.slice(0, 1)).map((foto, i) => (
               <div key={i} className="foto-ciclo absolute inset-0">
                 <Image
                   src={foto.src}
                   alt={foto.alt}
                   fill
                   priority={i === 0}
-                  unoptimized
+                  fetchPriority={i === 0 ? "high" : undefined}
+                  onLoad={i === 0 ? () => setHeroListo(true) : undefined}
+                  onError={i === 0 ? () => setHeroListo(true) : undefined}
                   sizes="100vw"
                   className="kb object-cover"
                 />

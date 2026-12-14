@@ -24,15 +24,15 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
             Volver al inicio
           </Link>
         </div>
-        <div className="flex flex-1 items-center justify-center py-10">
+        <main className="flex flex-1 items-center justify-center py-10">
           <div className="w-full max-w-md">{children}</div>
-        </div>
+        </main>
         <p className="text-center text-xs text-fg-muted">© {new Date().getFullYear()} Instituto Nacional de la Juventud</p>
       </div>
       <div className="hidden lg:sticky lg:top-0 lg:grid lg:h-svh lg:grid-rows-[1fr_auto]">
         <div className="relative overflow-hidden bg-tinta">
           {acceso && (
-            <Image src={fileUrl.portada(acceso.archivo)} alt={acceso.alt} fill unoptimized className="object-cover" priority />
+            <Image src={fileUrl.portada(acceso.archivo)} alt={acceso.alt} fill sizes="50vw" className="object-cover" />
           )}
         </div>
         <div className="grid grid-cols-5">

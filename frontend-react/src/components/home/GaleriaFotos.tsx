@@ -159,7 +159,6 @@ export default function GaleriaFotos({ titulo, destacado, etiqueta, fotos }: { t
                   alt={copia ? "" : f.alt}
                   fill
                   draggable={false}
-                  unoptimized={typeof f.src === "string"}
                   sizes="(min-width: 1024px) 56vw, 80vw"
                   className="object-cover"
                 />
