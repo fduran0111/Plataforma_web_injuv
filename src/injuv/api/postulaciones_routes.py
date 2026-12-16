@@ -317,7 +317,7 @@ def generar_certificado(postulacion_id: int, db: DbSession, user: CurrentUser) -
         pdf = certificado_service.estampar_sobre_plantilla(plantilla, p, op, org, voluntario)
     else:
         pdf = certificado_service.generar_certificado(p, op, org, voluntario)
-    name = f"certificado_{p.id}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+    name = files.nombre_certificado(p.id, datetime.now())
     files.guardar_bytes(CERT_FOLDER, name, pdf, "application/pdf")
     files.delete(CERT_FOLDER, p.ruta_certificado_pdf)
     p.ruta_certificado_pdf = name

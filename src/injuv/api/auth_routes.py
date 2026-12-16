@@ -53,7 +53,7 @@ def _token_response(db: DbSession, user: Usuario) -> dict[str, Any]:
 
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, Any]:
-    if not rate_limit.permitido(f"registro:{_ip(request)}", maximo=5, ventana=3600):
+    if not rate_limit.permitido(f"registro:{_ip(request)}", maximo=60, ventana=3600):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
     email = body.email.lower()
     if db.scalar(select(Usuario.id).where(func.lower(Usuario.email) == email)):

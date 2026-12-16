@@ -182,7 +182,7 @@ def emitir_certificados_pendientes(db: DbSession, op: Oportunidad) -> int:
             pdf = certificado_service.estampar_sobre_plantilla(plantilla, p, op, org, voluntario)
         else:
             pdf = certificado_service.generar_certificado(p, op, org, voluntario)
-        name = f"certificado_{p.id}_{datetime.now():%Y%m%d_%H%M%S}.pdf"
+        name = files.nombre_certificado(p.id, datetime.now())
         files.guardar_bytes("certificados_voluntarios", name, pdf, "application/pdf")
         files.delete("certificados_voluntarios", p.ruta_certificado_pdf)
         p.ruta_certificado_pdf = name
@@ -595,6 +595,7 @@ def eliminar(
     for p in postulaciones:
         files.delete("certificados_voluntarios", p.ruta_certificado_pdf)
         db.delete(p)
+    db.flush()  # la BD exige borrar las postulaciones antes que el voluntariado (clave foránea)
     files.delete(IMAGEN_FOLDER, op.imagen_filename)
     if is_admin(user.rol) and org and org.id_usuario_org:
         admin_org = db.get(Usuario, org.id_usuario_org)

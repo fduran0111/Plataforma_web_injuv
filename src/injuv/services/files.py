@@ -232,6 +232,12 @@ async def save_upload(
     return name, file.content_type, size
 
 
+def nombre_certificado(postulacion_id: int, cuando: datetime) -> str:
+    """Nombre único: con solo la hora, dos emisiones en el mismo segundo compartían archivo
+    y la segunda borraba el PDF que acababa de guardar."""
+    return f"certificado_{postulacion_id}_{cuando:%Y%m%d_%H%M%S}_{secrets.token_hex(4)}.pdf"
+
+
 def delete(folder: str, filename: str | None) -> None:
     if not filename:
         return

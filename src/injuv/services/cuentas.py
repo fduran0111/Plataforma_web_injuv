@@ -30,6 +30,7 @@ def eliminar_organizacion(db: Session, org: Organizacion) -> None:
             db.execute(delete(ReporteResena).where(ReporteResena.postulacion_id == p.id))
             files.delete("certificados_voluntarios", p.ruta_certificado_pdf)
             db.delete(p)
+        db.flush()  # la BD exige borrar primero las postulaciones, luego los voluntariados y al final la organización
         for op in db.scalars(select(Oportunidad).where(Oportunidad.id.in_(op_ids))):
             db.execute(delete(Notificacion).where(Notificacion.enlace.like(f"%/oportunidades/{op.id}")))
             files.delete("imagenes_oportunidades", op.imagen_filename)
@@ -47,6 +48,7 @@ def eliminar_organizacion(db: Session, org: Organizacion) -> None:
             miembro.rol = "user"
     files.delete("logos_organizaciones", org.logo_filename)
     files.delete("banners_organizaciones", org.banner_filename)
+    db.flush()
     db.delete(org)
 
 
