@@ -37,3 +37,4 @@ out/
 next-env.d.ts
 injuv_backup.sql
 injuv_seed_test.sql
+tests/
