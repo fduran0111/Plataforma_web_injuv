@@ -19,6 +19,9 @@ services:
         value: "3.12.8"
       - key: PYTHONPATH
         value: src
+      # Los nuevos JWT de acceso duran 24 horas (antes 7 días).
+      - key: JWT_ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "1440"
       # Horario Chile: convocatorias y certificados usan la fecha local
       - key: TZ
         value: America/Santiago
