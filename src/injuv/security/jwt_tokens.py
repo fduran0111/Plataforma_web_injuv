@@ -25,7 +25,7 @@ def _secret() -> str:
 
 
 def create_access_token(*, user_id: int, email: str, role: str, iat: datetime | None = None) -> str:
-    minutes = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "10080"))
+    minutes = int(os.getenv("JWT_ACCESS_TOKEN_EXPIRE_MINUTES", "1440"))
     # `iat` inyectable: al cambiar la contraseña se emite un token posterior a
     # password_changed_at aunque sea dentro del mismo segundo.
     now = iat or datetime.now(timezone.utc)

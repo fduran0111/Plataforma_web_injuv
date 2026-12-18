@@ -25,8 +25,12 @@ DEMASIADOS_INTENTOS = "Demasiados intentos. Espera unos minutos e inténtalo de 
 
 
 def _ip(request: Request) -> str:
-    ip = (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
-    return ip or (request.client.host if request.client else "?")
+    # Solo Render garantiza que su proxy agrega la IP al final de la cadena.
+    if os.getenv("RENDER") == "true":
+        cadenas = request.headers.getlist("x-forwarded-for")
+        if cadenas and (ip := cadenas[-1].rsplit(",", 1)[-1].strip()):
+            return ip
+    return request.client.host if request.client else "?"
 
 
 def _limitar(request: Request, correo: str) -> None:
@@ -83,7 +87,9 @@ def register(body: RegisterBody, db: DbSession, request: Request) -> dict[str, A
 @router.post("/login")
 def login(body: LoginBody, request: Request, db: DbSession) -> dict[str, Any]:
     correo = body.email.lower()
-    if not rate_limit.permitido(f"login:{correo}:{_ip(request)}", maximo=8):
+    if not rate_limit.permitido(f"login:{correo}:ip:{_ip(request)}", maximo=8) or not rate_limit.permitido(
+        f"login:{correo}:total", maximo=20, ventana=3600
+    ):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, DEMASIADOS_INTENTOS)
     user = db.scalar(select(Usuario).where(func.lower(Usuario.email) == correo))
     if not user or not verify_password(body.password, user.password_hash):
